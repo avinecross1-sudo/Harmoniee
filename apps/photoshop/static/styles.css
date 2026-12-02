@@ -1,0 +1,62 @@
+/* UXP has no CSS grid and limited flex gap support, so spacing uses margins. */
+body {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--uxp-host-text-color, #ddd);
+  background-color: var(--uxp-host-background-color, #323232);
+  font-size: 12px;
+  font-family: sans-serif;
+}
+section { margin-bottom: 10px; }
+.row { display: flex; flex-direction: row; align-items: center; }
+.col { display: flex; flex-direction: column; }
+.grow { flex: 1; }
+.hidden { display: none; }
+
+.chip {
+  width: 18px; height: 18px; border-radius: 3px;
+  border: 1px solid rgba(128, 128, 128, 0.6);
+  flex-shrink: 0;
+}
+.chip.big { width: 36px; height: 36px; margin-right: 8px; }
+.hex { width: 76px; margin-right: 6px; }
+.readouts { margin-top: 3px; font-size: 10px; opacity: 0.75; }
+.check { margin: 0 0 8px 0; font-size: 11px; }
+
+.wheelBox { display: flex; justify-content: center; margin: 4px 0; }
+#wheel { width: 220px; height: 220px; }
+.hueStrip { display: flex; flex-direction: row; width: 100%; height: 28px; }
+.hueStrip div { flex: 1; height: 28px; }
+
+.slider { display: flex; flex-direction: row; align-items: center; margin: 3px 0; }
+.slider .lbl { width: 86px; flex-shrink: 0; }
+.slider input[type=range], .slider select { flex: 1; }
+.slider .val { width: 34px; text-align: right; flex-shrink: 0; }
+
+.sectionTitle { font-size: 11px; opacity: 0.8; margin: 4px 0 6px; text-align: center; }
+
+.role {
+  display: flex; flex-direction: row; align-items: center;
+  padding: 3px 4px; margin-bottom: 2px; border-radius: 4px;
+  cursor: pointer;
+}
+.role:hover { background-color: rgba(128, 128, 128, 0.18); }
+.role .chip { margin-right: 8px; }
+.role .name { flex: 1; }
+.role .hint { font-size: 10px; opacity: 0.65; }
+.role .gray { width: 22px; height: 14px; border-radius: 2px; margin-left: 6px; }
+
+.warning {
+  margin-top: 6px; padding: 5px 6px; font-size: 10.5px;
+  border-left: 3px solid #e8a33c; background-color: rgba(232, 163, 60, 0.12);
+}
+
+.link { background: none; border: none; padding: 2px 0; color: inherit; cursor: pointer; }
+.varRow { margin: 4px 0 6px; }
+.varRow .lbl { font-size: 10px; opacity: 0.75; margin-bottom: 2px; }
+.strip { display: flex; flex-direction: row; height: 18px; }
+.strip div { flex: 1; height: 18px; cursor: pointer; }
+.strip div.base { border: 2px solid var(--uxp-host-text-color, #fff); }
+
+button.small { font-size: 10px; padding: 2px 6px; }
+.status { font-size: 10px; opacity: 0.7; min-height: 14px; }

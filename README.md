@@ -1,0 +1,42 @@
+# Harmoniee
+
+A free color harmony helper for artists. Pick one base color, choose a harmony rule, and Harmoniee builds a five-role scheme (Dominant 60%, Secondary 30%, Accent 10%, Nuance, Shadow) with OKLCH color math, then helps you put it on the canvas.
+
+Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan").
+
+## Status: M0 spike + color core (v0.1.0)
+
+- `packages/color-core`: OKLCH conversions, gamut mapping, 7 harmony rules, role scheme with tone contrast and value warnings, tints / shades / tones / 50–950 scale. Pure TypeScript, unit tested.
+- `apps/photoshop`: UXP panel (manifest v5, Photoshop 2024 / v25+). Harmony wheel, rule / spread / tone contrast, role swatches with value grays, variations, click a swatch to set the brush color, Add to Swatches, follow brush color changes.
+- `apps/desktop` (standalone app) comes in M6.
+
+## Load the plugin in Photoshop
+
+1. Install **UXP Developer Tool** from the Creative Cloud app (Apps > Categories > Developer tools) and open Photoshop 2024 or later.
+2. In Photoshop: Settings > Plugins > tick **Enable Developer Mode**, then restart Photoshop.
+3. In UXP Developer Tool: **Add Plugin**, choose `apps/photoshop/dist/manifest.json`.
+4. Click **Load** (⋯ menu). The panel appears under Plugins > Harmoniee.
+
+The ready-built panel is in `apps/photoshop/dist`, so you can load it without building.
+
+## Build from source
+
+Requires Node 18+.
+
+```
+npm install
+npm test          # color core tests
+npm run typecheck
+npm run build     # writes apps/photoshop/dist
+npm run watch     # rebuild on change; use "Reload" in UXP Developer Tool
+```
+
+## M0 spike checklist (try in Photoshop)
+
+- [ ] Panel loads and the status line says "Connected to Photoshop · wheel: canvas" (if it says "wheel: strip", UXP canvas failed and the hue strip fallback is in use)
+- [ ] Dragging on the ring changes hue; dragging in the square changes lightness and chroma
+- [ ] Clicking a role swatch sets the foreground color
+- [ ] "From brush" reads the foreground color
+- [ ] With "Follow brush color changes" on, picking a color in the Color Picker, Swatches, or with the eyedropper updates the base
+- [ ] "Add to Swatches" adds five named swatches
+- [ ] Works on RGB, CMYK and Grayscale documents, and with no document open
