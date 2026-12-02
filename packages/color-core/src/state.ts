@@ -3,7 +3,7 @@
 // it and it can be unit tested.
 import { LCH, normalizeLch, rgbToOklch, hexToRgb } from './convert';
 import { maxChroma, relativeChroma, toGamut } from './gamut';
-import { HarmonyRule, RULES } from './harmony';
+import { HarmonyRule, RULES, dragPartner } from './harmony';
 import { Scheme, ValueKey, VALUE_KEYS, buildScheme, clampSpread } from './scheme';
 
 export interface PanelState {
@@ -65,8 +65,13 @@ export function withRule(s: PanelState, rule: HarmonyRule): PanelState {
   return { ...s, rule, spread: info.usesSpread ? info.defaultSpread : s.spread };
 }
 
-export const withSpread = (s: PanelState, spread: number): PanelState =>
-  ({ ...s, spread: Math.round(clampSpread(spread)) });
+/** Spread in whole degrees, inside the current rule's limits when it uses spread. */
+export function withSpread(s: PanelState, spread: number): PanelState {
+  const info = RULES.find((r) => r.id === s.rule);
+  let v = clampSpread(spread);
+  if (info?.usesSpread) v = Math.min(info.maxSpread, Math.max(info.minSpread, v));
+  return { ...s, spread: Math.round(v) };
+}
 
 export const withContrast = (s: PanelState, contrast: number): PanelState =>
   ({ ...s, contrast: whole(contrast, 0, 100, s.contrast) });
@@ -93,6 +98,21 @@ export function withLightness(s: PanelState, l: number): PanelState {
   const rel = relativeChroma(s.base);
   const L = Math.min(1, Math.max(0, Number.isFinite(l) ? l : s.base.l));
   return withBase(s, { l: L, c: rel * maxChroma(L, s.base.h), h: s.base.h });
+}
+
+/**
+ * Dragging partner handle `index` (1..) on the wheel to hue `h`: changes the
+ * spread, or turns the whole scheme for handles at fixed offsets. The base
+ * keeps its lightness and relative chroma.
+ */
+export function withPartnerDrag(s: PanelState, index: number, h: number): PanelState {
+  const next = dragPartner(s.rule, s.base.h, s.spread, index, h);
+  let out = next.spread === s.spread ? s : { ...s, spread: next.spread };
+  if (next.baseHue !== s.base.h) {
+    const rel = relativeChroma(s.base);
+    out = withBase(out, { l: s.base.l, c: rel * maxChroma(s.base.l, next.baseHue), h: next.baseHue });
+  }
+  return out;
 }
 
 /** The scheme the panel shows for a state. Same state, same scheme. */

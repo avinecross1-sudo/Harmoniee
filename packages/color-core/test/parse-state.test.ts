@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  RULES, VALUE_KEYS, buildScheme, defaultState, formatColor, hexToRgb, inGamut, maxChroma, parseColor,
+  RULES, VALUE_KEYS, buildScheme, dragPartner, harmonyColors, hueDelta, hueOffsets, withPartnerDrag, defaultState, formatColor, hexToRgb, inGamut, maxChroma, parseColor,
   relativeChroma, rgbToOklch, sanitizeState, schemeFor, withBase, withContrast, withHueChroma,
   withLightness, withRule, withSpread, withValueKey,
 } from '../src';
@@ -149,8 +149,9 @@ describe('panel state', () => {
   it('spread and contrast are whole numbers in range', () => {
     const s = defaultState();
     expect(withSpread(s, 45.4).spread).toBe(45);
-    expect(withSpread(s, 400).spread).toBe(180);
-    expect(withSpread(s, -5).spread).toBe(0);
+    expect(withSpread(s, 400).spread).toBe(90); // tetradic limits: 5..90
+    expect(withSpread(s, -5).spread).toBe(5);
+    expect(withSpread(withRule(s, 'triadic'), 400).spread).toBe(180); // unused, only kept in 0..180
     expect(withContrast(s, 33.5).contrast).toBe(34);
     expect(withContrast(s, NaN).contrast).toBe(s.contrast);
     expect(withValueKey(s, 'high').valueKey).toBe('high');
@@ -186,5 +187,63 @@ describe('panel state', () => {
     expect(schemeFor(defaultState()).roles.map((r) => r.hex)).toEqual(
       buildScheme({ base: defaultState().base, rule: 'tetradic', spread: 60, contrast: 28 }).roles.map((r) => r.hex),
     );
+  });
+});
+
+describe('accented analogous', () => {
+  it('is analogous plus the complement as the accent', () => {
+    expect(hueOffsets('accented', 30)).toEqual([0, -30, 180, 30]);
+    const base = rgbToOklch(hexToRgb('#8958CA')!);
+    const s = buildScheme({ base, rule: 'accented', spread: 30, contrast: 28 });
+    expect(Math.abs(hueDelta(base.h, s.roles[2].lch.h))).toBeCloseTo(180, 0); // accent = complement
+    expect(Math.abs(hueDelta(base.h, s.roles[1].lch.h))).toBeCloseTo(30, 0); // secondary = -spread
+    expect(harmonyColors(base, 'accented', 30)).toHaveLength(4);
+  });
+});
+
+describe('dragging partner handles on the wheel', () => {
+  it('a spread handle sets the spread from the pointer angle, base stays', () => {
+    expect(dragPartner('analogous', 100, 30, 2, 145)).toEqual({ baseHue: 100, spread: 45 });
+    expect(dragPartner('analogous', 100, 30, 1, 60)).toEqual({ baseHue: 100, spread: 40 });
+    expect(dragPartner('split', 10, 30, 1, 170)).toEqual({ baseHue: 10, spread: 20 }); // 180+10-20
+    expect(dragPartner('tetradic', 350, 60, 3, 230)).toEqual({ baseHue: 350, spread: 60 }); // across 0°
+    expect(dragPartner('accented', 100, 30, 3, 120)).toEqual({ baseHue: 100, spread: 20 });
+  });
+
+  it('spread stays inside the rule limits', () => {
+    expect(dragPartner('analogous', 100, 30, 2, 250).spread).toBe(90);
+    expect(dragPartner('analogous', 100, 30, 2, 90).spread).toBe(5); // dragged past the base
+  });
+
+  it('a fixed handle turns the whole scheme', () => {
+    expect(dragPartner('complementary', 100, 0, 1, 300)).toEqual({ baseHue: 120, spread: 0 });
+    expect(dragPartner('triadic', 100, 0, 2, 0)).toEqual({ baseHue: 120, spread: 0 });
+    expect(dragPartner('accented', 100, 30, 2, 0)).toEqual({ baseHue: 180, spread: 30 });
+  });
+
+  it('ignores the base handle and handles the rule does not have', () => {
+    expect(dragPartner('triadic', 100, 0, 0, 50)).toEqual({ baseHue: 100, spread: 0 });
+    expect(dragPartner('triadic', 100, 0, 3, 50)).toEqual({ baseHue: 100, spread: 0 });
+    expect(dragPartner('monochrome', 100, 0, 1, 50)).toEqual({ baseHue: 100, spread: 0 });
+  });
+
+  it('the dragged handle lands where the pointer is (within the limits)', () => {
+    for (const rule of RULES) {
+      const terms = hueOffsets(rule.id, 1).length;
+      for (let i = 1; i < terms; i++) {
+        const base = 40, ptr = 40 + hueOffsets(rule.id, 50)[i];
+        const r = dragPartner(rule.id, base, rule.defaultSpread, i, ptr);
+        expect(Math.abs(hueDelta(r.baseHue + hueOffsets(rule.id, r.spread)[i], ptr))).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('turning the scheme keeps the base lightness and relative chroma', () => {
+    const s = withRule(defaultState(), 'complementary');
+    const t = withPartnerDrag(s, 1, 0);
+    expect(t.base.h).toBeCloseTo(180, 9);
+    expect(t.base.l).toBe(s.base.l);
+    expect(relativeChroma(t.base)).toBeCloseTo(relativeChroma(s.base), 2);
+    expect(withPartnerDrag(defaultState(), 1, defaultState().base.h + 45).spread).toBe(45);
   });
 });

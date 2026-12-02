@@ -1,7 +1,7 @@
 import {
   HarmonyRule, LCH, PanelState, RGB, RULES, Role, Scheme, WARNING_TEXT, lchToDisplayRgb, parseColor,
   rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
-  withHueChroma, withLightness, withRule, withSpread,
+  withHueChroma, withLightness, withPartnerDrag, withRule, withSpread,
 } from '@harmoniee/color-core';
 import { addSwatches, getForeground, inPhotoshop, onForegroundChange, setForeground } from './ps';
 import { Wheel } from './wheel';
@@ -46,6 +46,10 @@ const wheel = new Wheel($('wheel'), $('lightBar'), {
   },
   onLightness(l) {
     state = withLightness(state, l);
+    scheduleUpdate();
+  },
+  onPartner(index, h) {
+    state = withPartnerDrag(state, index, h);
     scheduleUpdate();
   },
 });

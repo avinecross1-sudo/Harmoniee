@@ -8,13 +8,13 @@ Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan"
 
 - `packages/color-core` (0.2.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
   - OKLCH / OKLab / sRGB / HSL conversions; gamut mapping that lowers chroma at fixed L and h
-  - 7 harmony rules with relative chroma, five-role scheme with tone contrast and value warnings
+  - 8 harmony rules (including Accented analogous: base, ±spread and the complement) with relative chroma, five-role scheme with tone contrast and value warnings
   - Value presets: Full range, High key (L 0.6 to 0.95), Low key (L 0.15 to 0.5)
   - Tints, shades, tones and the 50 to 950 scale
   - `parseColor` / `formatColor`: reads and writes Hex, `rgb()`, `hsl()`, `oklch()` and readout text like `OKLCH 0.76 0.11 98°`
   - Panel state rules (`sanitizeState`, `withRule`, `withHueChroma`, `withLightness`, `schemeFor`, ...)
-  - 81 tests: unit tests plus fast-check property tests over random colors and garbage input
-- `apps/photoshop` (0.3.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar, rule / spread / tone contrast, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, follow brush color changes. The color field accepts any of the formats above.
+  - 88 tests: unit tests plus fast-check property tests over random colors and garbage input
+- `apps/photoshop` (0.3.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule / spread / tone contrast, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, follow brush color changes. The color field accepts any of the formats above.
 - `apps/desktop` (standalone app) comes in M6.
 
 ## Load the plugin in Photoshop
