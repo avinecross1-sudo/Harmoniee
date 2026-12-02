@@ -72,8 +72,7 @@ function renderHeader() {
   const hex = rgbToHex(rgb);
   const b = state.base;
   $('baseChip').style.backgroundColor = hex;
-  const hexInput = $<HTMLInputElement>('hexInput');
-  if (document.activeElement !== hexInput) hexInput.value = hex;
+  $('hexText').textContent = hex;
   $('roOklch').textContent = `OKLCH ${b.l.toFixed(2)} ${b.c.toFixed(2)} ${Math.round(b.h)}°`;
   $('baseChip').title = `Base color, RGB ${rgb.r} ${rgb.g} ${rgb.b}`;
 
@@ -86,7 +85,7 @@ function renderControls() {
   const info = RULES.find((r) => r.id === state.rule)!;
   $<HTMLSelectElement>('ruleSelect').value = state.rule;
   $<HTMLInputElement>('spreadInput').value = String(state.spread);
-  $('spreadVal').textContent = info.usesSpread ? `${state.spread}°` : '';
+  $('spreadVal').textContent = info.usesSpread ? `${state.spread}°` : '--';
   $('spreadRow').classList.toggle('disabled', !info.usesSpread);
   $<HTMLInputElement>('spreadInput').disabled = !info.usesSpread;
   $<HTMLInputElement>('contrastInput').value = String(state.contrast);
@@ -270,6 +269,31 @@ async function addAllSwatches() {
 
 // ---- Wiring ------------------------------------------------------------------------
 
+/** Click or Enter/Space on a plain element used as a button. */
+function onPress(target: HTMLElement, fn: () => void) {
+  target.addEventListener('click', fn);
+  target.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); }
+  });
+}
+
+/**
+ * Photoshop's <sp-checkbox> follows the host theme. Outside Photoshop (browser
+ * preview) it doesn't exist, so swap in a native checkbox with the same label.
+ */
+function followCheckbox(): { checked: boolean; addEventListener: HTMLElement['addEventListener'] } {
+  const sp = $('followFg') as HTMLElement & { checked: boolean };
+  if (inPhotoshop) return sp;
+  const label = document.createElement('label');
+  label.className = 'nativeCheck';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  label.appendChild(box);
+  label.appendChild(document.createTextNode('Follow brush color'));
+  sp.replaceWith(label);
+  return box;
+}
+
 function init() {
   const select = $<HTMLSelectElement>('ruleSelect');
   for (const r of RULES) {
@@ -285,24 +309,41 @@ function init() {
     scheduleUpdate();
   });
 
-  const num = (id: string) => Number($<HTMLInputElement>(id).value);
+  // UXP range inputs report fractional values; keep the model in whole steps.
+  const num = (id: string) => Math.round(Number($<HTMLInputElement>(id).value));
   $('spreadInput').addEventListener('input', () => { state.spread = num('spreadInput'); scheduleUpdate(); });
   $('contrastInput').addEventListener('input', () => { state.contrast = num('contrastInput'); scheduleUpdate(); });
 
-  const hexInput = $<HTMLInputElement>('hexInput');
-  const applyHex = () => {
-    const rgb = hexToRgb(hexInput.value);
-    if (!rgb) { setStatus('Type a hex color like #C2B15B'); return; }
-    state.base = rgbToOklch(rgb);
-    scheduleUpdate();
+  // Hex field: shows text; click to edit, Enter or leaving the field applies it.
+  const hexField = $('hexField'), hexText = $('hexText'), hexInput = $<HTMLInputElement>('hexInput');
+  const endEdit = (apply: boolean) => {
+    if (hexInput.classList.contains('hidden')) return;
+    if (apply) {
+      const rgb = hexToRgb(hexInput.value);
+      if (rgb) { state.base = rgbToOklch(rgb); scheduleUpdate(); }
+      else setStatus('Type a hex color like #C2B15B');
+    }
+    hexInput.classList.add('hidden');
+    hexText.classList.remove('hidden');
   };
-  hexInput.addEventListener('change', applyHex);
-  hexInput.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') applyHex(); });
+  hexField.addEventListener('click', () => {
+    if (!hexInput.classList.contains('hidden')) return;
+    hexInput.value = hexText.textContent ?? '';
+    hexText.classList.add('hidden');
+    hexInput.classList.remove('hidden');
+    hexInput.focus();
+    hexInput.select();
+  });
+  hexInput.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter') endEdit(true);
+    if (e.key === 'Escape') endEdit(false);
+  });
+  hexInput.addEventListener('blur', () => endEdit(true));
 
-  $('fromFg').addEventListener('click', () => baseFromForeground(true));
-  const follow = $<HTMLInputElement>('followFg');
+  onPress($('fromFg'), () => baseFromForeground(true));
+  const follow = followCheckbox();
   follow.checked = state.follow;
-  follow.addEventListener('change', () => { state.follow = follow.checked; saveState(); });
+  follow.addEventListener('change', () => { state.follow = !!follow.checked; saveState(); });
   onForegroundChange(() => {
     if (!state.follow || Date.now() < suppressFollowUntil) return;
     baseFromForeground(false);
@@ -311,14 +352,14 @@ function init() {
   const toggle = $('toggleVariations');
   const setToggle = () => { toggle.textContent = `${variationsOpen ? '▾' : '▸'}  Variations`; };
   setToggle();
-  toggle.addEventListener('click', () => {
+  onPress(toggle, () => {
     variationsOpen = !variationsOpen;
     $('variations').classList.toggle('hidden', !variationsOpen);
     setToggle();
     renderVariations();
   });
 
-  $('addSwatches').addEventListener('click', addAllSwatches);
+  onPress($('addSwatches'), addAllSwatches);
   $('hint').textContent = defaultHint();
 
   // Browser preview only: #expand opens every section for review screenshots.

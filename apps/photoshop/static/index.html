@@ -7,18 +7,28 @@
 <body>
 <div id="scroller">
 
+  <!--
+    Photoshop restyles native <button>, <input type=text> and checkboxes with its
+    own chrome, which clashed with the panel. Buttons are plain elements styled
+    here, the hex field shows text until clicked, and the checkbox is
+    Photoshop's own <sp-checkbox> so it follows the host theme.
+  -->
+
   <!-- Base color -->
   <header class="base">
     <div id="baseChip" class="baseChip" title="Base color"></div>
     <div class="baseText">
-      <input id="hexInput" class="hex" type="text" value="#C2B15B" maxlength="7" spellcheck="false" />
-      <div id="roOklch" class="readouts"></div>
+      <div id="hexField" class="hexField" title="Click to type a hex color">
+        <span id="hexText"></span>
+        <input id="hexInput" class="hexInput hidden" type="text" maxlength="7" spellcheck="false" />
+      </div>
+      <div id="roOklch" class="readout"></div>
     </div>
-    <button id="fromFg" class="ghost" title="Use Photoshop's brush color as the base">From brush</button>
+    <div id="fromFg" class="btn pill" role="button" tabindex="0" title="Use Photoshop's brush color as the base">From brush</div>
   </header>
-  <label class="follow" title="Update the base when you pick a new brush color in Photoshop">
-    <input id="followFg" type="checkbox" checked /><span>Follow brush color</span>
-  </label>
+  <div class="follow" title="Update the base when you pick a new brush color in Photoshop">
+    <sp-checkbox id="followFg" checked>Follow brush color</sp-checkbox>
+  </div>
 
   <!-- Wheel -->
   <div class="wheelWrap"><div id="wheel" class="wheel"></div></div>
@@ -29,12 +39,12 @@
   </div>
   <div class="field slider" id="spreadRow">
     <span class="lbl">Spread</span>
-    <input id="spreadInput" type="range" min="5" max="90" value="30" />
+    <input id="spreadInput" type="range" min="5" max="90" step="1" value="30" />
     <span id="spreadVal" class="val"></span>
   </div>
   <div class="field slider">
     <span class="lbl">Contrast</span>
-    <input id="contrastInput" type="range" min="0" max="100" value="28" />
+    <input id="contrastInput" type="range" min="0" max="100" step="1" value="28" />
     <span id="contrastVal" class="val"></span>
   </div>
 
@@ -49,10 +59,10 @@
   <div id="warnings"></div>
 
   <!-- Variations -->
-  <button id="toggleVariations" class="disclosure">Variations</button>
+  <div id="toggleVariations" class="disclosure" role="button" tabindex="0"></div>
   <div id="variations" class="hidden"></div>
 
-  <button id="addSwatches" class="primary">Add 5 swatches</button>
+  <div id="addSwatches" class="btn primary" role="button" tabindex="0">Add 5 swatches</div>
   <div id="status" class="status"></div>
 
 </div>
