@@ -1,4 +1,4 @@
-import { LCH, normHue } from './convert';
+import { LCH, normHue, normalizeLch } from './convert';
 import { maxChroma, relativeChroma, toGamut } from './gamut';
 
 export type HarmonyRule =
@@ -47,10 +47,11 @@ export function hueOffsets(rule: HarmonyRule, spread: number): number[] {
  * relative chroma so partners are as vivid (relative to what their hue allows)
  * as the base, without leaving sRGB.
  */
-export function harmonyColors(base: LCH, rule: HarmonyRule, spread: number): LCH[] {
+export function harmonyColors(input: LCH, rule: HarmonyRule, spread: number): LCH[] {
+  const base = toGamut(normalizeLch(input));
   const rel = relativeChroma(base);
   return hueOffsets(rule, spread).map((off, i) => {
-    if (i === 0) return toGamut(base);
+    if (i === 0) return base;
     const h = normHue(base.h + off);
     return toGamut({ l: base.l, c: rel * maxChroma(base.l, h), h });
   });

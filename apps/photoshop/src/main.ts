@@ -1,44 +1,26 @@
 import {
-  HarmonyRule, LCH, RGB, RULES, Role, Scheme, WARNING_TEXT, buildScheme, hexToRgb, lchToDisplayRgb,
-  maxChroma, relativeChroma, rgbToHex, rgbToOklch, scale, shades, tints, toGamut, tones,
+  HarmonyRule, LCH, PanelState, RGB, RULES, Role, Scheme, WARNING_TEXT, lchToDisplayRgb, parseColor,
+  rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
+  withHueChroma, withLightness, withRule, withSpread,
 } from '@harmoniee/color-core';
 import { addSwatches, getForeground, inPhotoshop, onForegroundChange, setForeground } from './ps';
 import { Wheel } from './wheel';
 
-interface State {
-  base: LCH;
-  rule: HarmonyRule;
-  spread: number;
-  contrast: number;
-  follow: boolean;
-}
-
 const STORE_KEY = 'harmoniee.state.v1';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const state: State = loadState();
+let state: PanelState = loadState();
 let scheme: Scheme;
 /** Ignore foreground events caused by our own writes for this long. */
 let suppressFollowUntil = 0;
 
-function loadState(): State {
-  const fallback: State = {
-    base: rgbToOklch(hexToRgb('#C2B15B')!),
-    rule: 'tetradic',
-    spread: 60,
-    contrast: 28,
-    follow: true,
-  };
+/** Saved state from any older build is repaired field by field (see sanitizeState). */
+function loadState(): PanelState {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return fallback;
-    const s = { ...fallback, ...JSON.parse(raw) } as State;
-    // Older builds could save fractional slider values.
-    s.spread = Math.round(s.spread);
-    s.contrast = Math.round(s.contrast);
-    return s;
+    return sanitizeState(raw ? JSON.parse(raw) : null);
   } catch {
-    return fallback;
+    return sanitizeState(null);
   }
 }
 
@@ -59,12 +41,11 @@ const shareText = (r: Role) => (r.share ? `${Math.round(r.share * 100)}%` : '');
 
 const wheel = new Wheel($('wheel'), $('lightBar'), {
   onHueChroma(h, rel) {
-    state.base = toGamut({ l: state.base.l, c: rel * maxChroma(state.base.l, h), h });
+    state = withHueChroma(state, h, rel);
     scheduleUpdate();
   },
   onLightness(l) {
-    const rel = relativeChroma(state.base);
-    state.base = toGamut({ l, c: rel * maxChroma(l, state.base.h), h: state.base.h });
+    state = withLightness(state, l);
     scheduleUpdate();
   },
 });
@@ -216,9 +197,7 @@ function renderVariations() {
 }
 
 function update() {
-  scheme = buildScheme({
-    base: state.base, rule: state.rule, spread: state.spread, contrast: state.contrast,
-  });
+  scheme = schemeFor(state);
   renderHeader();
   renderControls();
   wheel.draw(state.base, scheme.harmony);
@@ -264,7 +243,7 @@ async function pickColor(rgb: RGB, label: string) {
 function baseFromForeground(announce: boolean) {
   const fg = getForeground();
   if (!fg) { if (announce) setStatus('Open in Photoshop to read the brush color'); return; }
-  state.base = toGamut(rgbToOklch(fg));
+  state = withBase(state, rgbToOklch(fg));
   scheduleUpdate();
   if (announce) setStatus(`Base set from brush ${rgbToHex(fg)}`);
 }
@@ -320,25 +299,29 @@ function init() {
     select.appendChild(opt);
   }
   select.addEventListener('change', () => {
-    state.rule = select.value as HarmonyRule;
-    const info = RULES.find((r) => r.id === state.rule)!;
-    if (info.usesSpread) state.spread = info.defaultSpread;
+    state = withRule(state, select.value as HarmonyRule);
     scheduleUpdate();
   });
 
   // UXP range inputs report fractional values; keep the model in whole steps.
   const num = (id: string) => Math.round(Number($<HTMLInputElement>(id).value));
-  $('spreadInput').addEventListener('input', () => { state.spread = num('spreadInput'); scheduleUpdate(); });
-  $('contrastInput').addEventListener('input', () => { state.contrast = num('contrastInput'); scheduleUpdate(); });
+  $('spreadInput').addEventListener('input', () => { state = withSpread(state, num('spreadInput')); scheduleUpdate(); });
+  $('contrastInput').addEventListener('input', () => { state = withContrast(state, num('contrastInput')); scheduleUpdate(); });
 
-  // Hex field: shows text; click to edit, Enter or leaving the field applies it.
+  // Color field: shows the hex; click to type a color in any format
+  // (Hex, rgb(), hsl(), oklch()); Enter or leaving the field applies it.
   const hexField = $('hexField'), hexText = $('hexText'), hexInput = $<HTMLInputElement>('hexInput');
   const endEdit = (apply: boolean) => {
     if (hexInput.classList.contains('hidden')) return;
     if (apply) {
-      const rgb = hexToRgb(hexInput.value);
-      if (rgb) { state.base = rgbToOklch(rgb); scheduleUpdate(); }
-      else setStatus('Type a hex color like #C2B15B');
+      const parsed = parseColor(hexInput.value);
+      if (parsed) {
+        state = withBase(state, parsed.lch);
+        scheduleUpdate();
+        setStatus(parsed.inGamut ? '' : 'That OKLCH color is outside sRGB; using the closest displayable one');
+      } else if (hexInput.value.trim() !== (hexText.textContent ?? '')) {
+        setStatus('Type a color like #C2B15B, rgb(194, 177, 91), hsl(50, 46%, 56%) or oklch(0.76 0.11 98)');
+      }
     }
     hexInput.classList.add('hidden');
     hexText.classList.remove('hidden');
@@ -360,7 +343,7 @@ function init() {
   onPress($('fromFg'), () => baseFromForeground(true));
   const follow = followCheckbox();
   follow.checked = state.follow;
-  follow.addEventListener('change', () => { state.follow = !!follow.checked; saveState(); });
+  follow.addEventListener('change', () => { state = { ...state, follow: !!follow.checked }; saveState(); });
   onForegroundChange(() => {
     if (!state.follow || Date.now() < suppressFollowUntil) return;
     baseFromForeground(false);

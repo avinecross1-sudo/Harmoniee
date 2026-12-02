@@ -4,10 +4,17 @@ A free color harmony helper for artists. Pick one base color, choose a harmony r
 
 Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan").
 
-## Status: M0 spike + color core (v0.1.0)
+## Status: M1 color core (v0.3.0)
 
-- `packages/color-core`: OKLCH conversions, gamut mapping, 7 harmony rules, role scheme with tone contrast and value warnings, tints / shades / tones / 50–950 scale. Pure TypeScript, unit tested.
-- `apps/photoshop`: UXP panel (manifest v5, Photoshop 2024 / v25+). Harmony wheel, rule / spread / tone contrast, role swatches with value grays, variations, click a swatch to set the brush color, Add to Swatches, follow brush color changes.
+- `packages/color-core` (0.2.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
+  - OKLCH / OKLab / sRGB / HSL conversions; gamut mapping that lowers chroma at fixed L and h
+  - 7 harmony rules with relative chroma, five-role scheme with tone contrast and value warnings
+  - Value presets: Full range, High key (L 0.6 to 0.95), Low key (L 0.15 to 0.5)
+  - Tints, shades, tones and the 50 to 950 scale
+  - `parseColor` / `formatColor`: reads and writes Hex, `rgb()`, `hsl()`, `oklch()` and readout text like `OKLCH 0.76 0.11 98°`
+  - Panel state rules (`sanitizeState`, `withRule`, `withHueChroma`, `withLightness`, `schemeFor`, ...)
+  - 81 tests: unit tests plus fast-check property tests over random colors and garbage input
+- `apps/photoshop` (0.3.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar, rule / spread / tone contrast, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, follow brush color changes. The color field accepts any of the formats above.
 - `apps/desktop` (standalone app) comes in M6.
 
 ## Load the plugin in Photoshop
@@ -25,7 +32,7 @@ Requires Node 18+.
 
 ```
 npm install
-npm test          # color core tests
+npm test          # color core unit and property tests
 npm run typecheck
 npm run build     # writes apps/photoshop/dist
 npm run watch     # rebuild on change; use "Reload" in UXP Developer Tool

@@ -11,7 +11,8 @@ export interface LCH { l: number; c: number; h: number }
 /** HSL: h degrees, s and l 0..100. */
 export interface HSL { h: number; s: number; l: number }
 
-export const normHue = (h: number): number => ((h % 360) + 360) % 360;
+/** Wraps a hue into 0..360. Hues already in range come back unchanged (no rounding). */
+export const normHue = (h: number): number => (h >= 0 && h < 360 ? h : ((h % 360) + 360) % 360);
 
 const toLinear = (v: number): number => {
   const x = v / 255;
@@ -117,4 +118,18 @@ export function hslToRgb({ h, s, l }: HSL): RGB {
 /** Euclidean distance in OKLab (deltaE OK). 0.02 is about one just-noticeable difference. */
 export function deltaEOK(x: Lab, y: Lab): number {
   return Math.hypot(x.l - y.l, x.a - y.a, x.b - y.b);
+}
+
+const finite = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
+
+/**
+ * Makes any OKLCH value safe to use: non-finite parts fall back to 0, L is
+ * clamped to 0..1, chroma to 0 or more, and hue wraps into 0..360. Use it at
+ * the edges (stored state, typed input) so NaN never reaches the math.
+ */
+export function normalizeLch(lch: Partial<LCH> | null | undefined): LCH {
+  const l = Math.min(1, Math.max(0, finite(Number(lch?.l), 0)));
+  const c = Math.max(0, finite(Number(lch?.c), 0));
+  const h = normHue(finite(Number(lch?.h), 0));
+  return { l, c, h };
 }
