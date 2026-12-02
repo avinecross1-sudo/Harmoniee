@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { lchToDisplayRgb, maxChroma } from '@harmoniee/color-core';
-import { CENTER, HUE_STEP, RING_C, RING_L, R_IN, R_OUT, SCALE, SQ, WHEEL } from '../src/geom';
+import { CENTER, DENSITIES, HUE_STEP, RING_C, RING_L, R_IN, R_OUT, SQ, WHEEL, ringFile, squareFile } from '../src/geom';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -45,6 +45,10 @@ function png(w: number, h: number, rgba: Uint8Array): Buffer {
 
 export function generate(outDir: string) {
   mkdirSync(`${outDir}/wheel`, { recursive: true });
+  for (const SCALE of DENSITIES) generateAt(outDir, SCALE);
+}
+
+function generateAt(outDir: string, SCALE: (typeof DENSITIES)[number]) {
 
   // Hue ring with anti-aliased edges.
   const W = WHEEL * SCALE;
@@ -61,7 +65,7 @@ export function generate(outDir: string) {
       ring[i] = r; ring[i + 1] = g; ring[i + 2] = b; ring[i + 3] = Math.round(cover * 255);
     }
   }
-  writeFileSync(`${outDir}/wheel/ring.png`, png(W, W, ring));
+  writeFileSync(`${outDir}/${ringFile(SCALE)}`, png(W, W, ring));
 
   // L/C squares: x = relative chroma 0..1, y = lightness 1..0.
   const S = SQ * SCALE;
@@ -77,6 +81,6 @@ export function generate(outDir: string) {
         px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255;
       }
     }
-    writeFileSync(`${outDir}/wheel/sq${String(hue).padStart(3, '0')}.png`, png(S, S, px));
+    writeFileSync(`${outDir}/${squareFile(hue, SCALE)}`, png(S, S, px));
   }
 }

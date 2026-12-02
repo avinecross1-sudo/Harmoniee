@@ -31,7 +31,12 @@ function loadState(): State {
   };
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    if (!raw) return fallback;
+    const s = { ...fallback, ...JSON.parse(raw) } as State;
+    // Older builds could save fractional slider values.
+    s.spread = Math.round(s.spread);
+    s.contrast = Math.round(s.contrast);
+    return s;
   } catch {
     return fallback;
   }

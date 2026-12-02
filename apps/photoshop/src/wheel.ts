@@ -2,7 +2,7 @@
 // positioned handle elements. No canvas: images draw instantly in UXP and an
 // update only moves handles and swaps the square image when the hue changes.
 import { LCH, lchToDisplayRgb, normHue, relativeChroma, rgbToHex } from '@harmoniee/color-core';
-import { CENTER, R_IN, R_OUT, SQ, SQ0, WHEEL, ringPoint, squareFile } from './geom';
+import { CENTER, Density, R_IN, R_OUT, SQ, SQ0, WHEEL, ringFile, ringPoint, squareFile } from './geom';
 
 export interface WheelCallbacks {
   /** Hue picked on the ring. */
@@ -13,6 +13,8 @@ export interface WheelCallbacks {
 
 const hexOf = (c: LCH) => rgbToHex(lchToDisplayRgb(c));
 const MAX_HANDLES = 4;
+const density: Density =
+  typeof window !== 'undefined' && (window.devicePixelRatio || 1) >= 1.5 ? 2 : 1;
 
 export class Wheel {
   private square: HTMLImageElement;
@@ -25,7 +27,7 @@ export class Wheel {
     root.style.width = `${WHEEL}px`;
     root.style.height = `${WHEEL}px`;
 
-    const ring = this.img('wheel/ring.png', 0, 0, WHEEL);
+    const ring = this.img(ringFile(density), 0, 0, WHEEL);
     this.square = this.img('', SQ0, SQ0, SQ);
     this.square.className = 'wheelSquare';
     root.appendChild(ring);
@@ -57,7 +59,7 @@ export class Wheel {
   }
 
   draw(base: LCH, harmony: LCH[]): void {
-    const src = squareFile(base.h);
+    const src = squareFile(base.h, density);
     if (src !== this.squareSrc) {
       this.square.src = src;
       this.squareSrc = src;
@@ -90,21 +92,39 @@ export class Wheel {
         this.cb.onLightChroma(l, rel);
       }
     };
-    this.root.addEventListener('mousedown', (e: MouseEvent) => {
+    // UXP doesn't reliably deliver document-level mouse moves during a drag,
+    // so listen with pointer events (captured to the wheel when supported)
+    // and mouse events, on the wheel and on the document.
+    const start = (e: MouseEvent) => {
       const [x, y] = pos(e);
       const d = Math.hypot(x - CENTER, y - CENTER);
       if (d >= R_IN - 8 && d <= R_OUT + 6) this.drag = 'ring';
       else if (x >= SQ0 - 4 && x <= SQ0 + SQ + 4 && y >= SQ0 - 4 && y <= SQ0 + SQ + 4) this.drag = 'square';
       else return;
       e.preventDefault();
+      const id = (e as PointerEvent).pointerId;
+      if (id !== undefined) {
+        try { this.root.setPointerCapture(id); } catch { /* not supported */ }
+      }
       apply(x, y);
-    });
-    // Track on the document so a drag keeps working when the pointer leaves the wheel.
-    document.addEventListener('mousemove', (e: MouseEvent) => {
+    };
+    const move = (e: MouseEvent) => {
       if (!this.drag) return;
+      e.preventDefault();
       const [x, y] = pos(e);
       apply(x, y);
-    });
-    document.addEventListener('mouseup', () => { this.drag = null; });
+    };
+    const end = () => { this.drag = null; };
+    const listen = (t: EventTarget, type: string, fn: (e: MouseEvent) => void) =>
+      t.addEventListener(type, fn as EventListener);
+    listen(this.root, 'pointerdown', start);
+    listen(this.root, 'mousedown', start);
+    for (const t of [this.root, document]) {
+      listen(t, 'pointermove', move);
+      listen(t, 'mousemove', move);
+      listen(t, 'pointerup', end);
+      listen(t, 'mouseup', end);
+      listen(t, 'pointercancel', end);
+    }
   }
 }
