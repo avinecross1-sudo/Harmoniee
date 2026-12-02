@@ -78,6 +78,8 @@ export class Wheel {
 
     for (let i = 0; i < BAR_SEGMENTS; i++) {
       const s = document.createElement('div');
+      if (i === 0) s.className = 'endL';
+      if (i === BAR_SEGMENTS - 1) s.className = 'endR';
       bar.appendChild(s);
       this.segments.push(s);
     }

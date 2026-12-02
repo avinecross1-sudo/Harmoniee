@@ -54,7 +54,6 @@ const setStatus = (msg: string) => { $('status').textContent = msg; };
 // so they get small slivers that are still easy to click.
 const BAR_WIDTH: Record<string, number> = { dominant: 60, secondary: 30, accent: 10, nuance: 5, shadow: 5 };
 const shareText = (r: Role) => (r.share ? `${Math.round(r.share * 100)}%` : '');
-const hintText = (r: Role) => `${r.label}${r.share ? ` ${shareText(r)}` : ''}: ${r.hint}`;
 
 // ---- Wheel ---------------------------------------------------------------------
 
@@ -97,21 +96,17 @@ function renderControls() {
   $('contrastVal').textContent = String(state.contrast);
 }
 
-interface RoleRow { chip: HTMLElement; value: HTMLElement; bar: HTMLElement; barValue: HTMLElement }
-const rows: RoleRow[] = [];
-/** What the hint line shows while the pointer is over a row or band; null = default. */
+interface Band { bar: HTMLElement; barValue: HTMLElement }
+const bands: Band[] = [];
+/** What the hint line shows while the pointer is over a band; null = default. */
 let hovering: (() => string) | null = null;
 
-/** Builds rows and bar segments once; later renders only change colors. */
+/** Builds the bar bands once; later renders only change colors. */
 function renderRoles() {
   scheme.roles.forEach((role, i) => {
-    let r = rows[i];
-    if (!r) r = rows[i] = buildRoleRow(role, i);
-    r.chip.style.backgroundColor = role.hex;
-    r.value.style.backgroundColor = grayOf(role.lch.l);
-    r.value.title = `Value ${Math.round(role.lch.l * 100)}`;
-    r.bar.style.backgroundColor = role.hex;
-    r.barValue.style.backgroundColor = grayOf(role.lch.l);
+    const b = bands[i] ?? (bands[i] = buildBand(role, i, scheme.roles.length));
+    b.bar.style.backgroundColor = role.hex;
+    b.barValue.style.backgroundColor = grayOf(role.lch.l);
   });
   renderHint();
 }
@@ -146,33 +141,34 @@ function hover(target: HTMLElement, text: () => string) {
   target.addEventListener('mouseleave', () => { hovering = null; renderHint(); });
 }
 
-function buildRoleRow(role: Role, i: number): RoleRow {
-  // Read the current role at event time, not the one from when the row was built.
+/**
+ * One band of the proportion bar (and its value strip). Hover shows the role,
+ * its hex and how to use it; click sets the brush color and copies the hex.
+ */
+function buildBand(role: Role, i: number, count: number): Band {
+  // Read the current role at event time, not the one from when the band was built.
   const current = () => scheme.roles[i];
+  const ends = (i === 0 ? ' endL' : '') + (i === count - 1 ? ' endR' : '');
 
-  const row = el('div', 'role');
-  const chip = el('div', 'chip');
-  const value = el('div', 'value');
-  row.appendChild(chip);
-  row.appendChild(el('div', 'name', role.label));
-  row.appendChild(el('div', 'share', shareText(role)));
-  row.appendChild(value);
-  row.title = 'Set as brush color';
-  row.addEventListener('click', () => pickColor(current().rgb, current().label));
-  hover(row, () => hintText(current()));
-  $('roles').appendChild(row);
-
-  // Proportion bar band: hover shows the hex, click copies it.
-  const bar = el('div', '');
+  const bar = el('div', ends.trim());
   bar.style.flex = String(BAR_WIDTH[role.id]);
-  bar.addEventListener('click', () => copyHex(current().hex, current().label));
-  hover(bar, () => `${current().label}${current().share ? ` ${shareText(current())}` : ''}   ${current().hex}   Click to copy`);
+  bar.addEventListener('click', async () => {
+    const r = current();
+    await pickColor(r.rgb, r.label);
+    await copyHex(r.hex, r.label);
+  });
+  hover(bar, () => {
+    const r = current();
+    return `${r.label}${r.share ? ` ${shareText(r)}` : ''}  ${r.hex}. ${r.hint}. Click to use as brush and copy.`;
+  });
   $('mixColor').appendChild(bar);
-  const barValue = el('div', '');
+
+  const barValue = el('div', ends.trim());
   barValue.style.flex = String(BAR_WIDTH[role.id]);
+  barValue.title = 'Value (grayscale) of each role';
   $('mixValue').appendChild(barValue);
 
-  return { chip, value, bar, barValue };
+  return { bar, barValue };
 }
 
 async function copyHex(hex: string, label: string) {
@@ -182,7 +178,7 @@ async function copyHex(hex: string, label: string) {
     if (clip?.setContent) await clip.setContent({ 'text/plain': hex }); // UXP
     else if (clip?.writeText) await clip.writeText(hex); // browser preview
     else throw new Error('clipboard unavailable');
-    setStatus(`Copied ${label} ${hex}`);
+    setStatus(inPhotoshop ? `Brush set to ${label}, ${hex} copied` : `Copied ${label} ${hex}`);
   } catch (e) {
     setStatus(`Couldn't copy ${hex}: ${(e as Error).message}`);
   }
@@ -208,7 +204,7 @@ function renderVariations() {
     const strip = el('div', 'strip');
     colors.forEach((c, i) => {
       const rgb = lchToDisplayRgb(c);
-      const cell = el('div', i === baseIdx ? 'base' : '');
+      const cell = el('div', [i === baseIdx ? 'base' : '', i === 0 ? 'endL' : '', i === colors.length - 1 ? 'endR' : ''].join(' ').trim());
       cell.style.backgroundColor = rgbToHex(rgb);
       cell.title = rgbToHex(rgb);
       cell.addEventListener('click', () => pickColor(rgb, label));
