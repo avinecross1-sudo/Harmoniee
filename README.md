@@ -14,7 +14,7 @@ Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan"
   - `parseColor` / `formatColor`: reads and writes Hex, `rgb()`, `hsl()`, `oklch()` and readout text like `OKLCH 0.76 0.11 98°`
   - Panel state rules (`sanitizeState`, `withRule`, `withHueChroma`, `withLightness`, `schemeFor`, ...)
   - 88 tests: unit tests plus fast-check property tests over random colors and garbage input
-- `apps/photoshop` (0.3.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule / spread / tone contrast, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, follow brush color changes. The color field accepts any of the formats above.
+- `apps/photoshop` (0.3.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, follow brush color changes. The color field accepts any of the formats above.
 - `apps/desktop` (standalone app) comes in M6.
 
 ## Load the plugin in Photoshop

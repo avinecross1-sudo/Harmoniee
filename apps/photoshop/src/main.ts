@@ -1,7 +1,7 @@
 import {
   HarmonyRule, LCH, PanelState, RGB, RULES, Role, Scheme, WARNING_TEXT, lchToDisplayRgb, parseColor,
   rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
-  withHueChroma, withLightness, withPartnerDrag, withRule, withSpread,
+  withHueChroma, withLightness, withPartnerDrag, withRule,
 } from '@harmoniee/color-core';
 import { addSwatches, getForeground, inPhotoshop, onForegroundChange, setForeground } from './ps';
 import { Wheel } from './wheel';
@@ -49,7 +49,10 @@ const wheel = new Wheel($('wheel'), $('lightBar'), {
     scheduleUpdate();
   },
   onPartner(index, h) {
+    const before = state.spread;
     state = withPartnerDrag(state, index, h);
+    // There is no spread slider, so say the angle while it changes.
+    if (state.spread !== before) setStatus(`Spread ${state.spread}°`);
     scheduleUpdate();
   },
 });
@@ -71,12 +74,7 @@ function renderHeader() {
 }
 
 function renderControls() {
-  const info = RULES.find((r) => r.id === state.rule)!;
   $<HTMLSelectElement>('ruleSelect').value = state.rule;
-  $<HTMLInputElement>('spreadInput').value = String(state.spread);
-  $('spreadVal').textContent = info.usesSpread ? `${state.spread}°` : '--';
-  $('spreadRow').classList.toggle('disabled', !info.usesSpread);
-  $<HTMLInputElement>('spreadInput').disabled = !info.usesSpread;
   $<HTMLInputElement>('contrastInput').value = String(state.contrast);
   $('contrastVal').textContent = String(state.contrast);
 }
@@ -309,7 +307,6 @@ function init() {
 
   // UXP range inputs report fractional values; keep the model in whole steps.
   const num = (id: string) => Math.round(Number($<HTMLInputElement>(id).value));
-  $('spreadInput').addEventListener('input', () => { state = withSpread(state, num('spreadInput')); scheduleUpdate(); });
   $('contrastInput').addEventListener('input', () => { state = withContrast(state, num('contrastInput')); scheduleUpdate(); });
 
   // Color field: shows the hex; click to type a color in any format
