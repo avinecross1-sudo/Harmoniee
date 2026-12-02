@@ -1,7 +1,6 @@
 import {
-  HarmonyRule, LCH, RULES, Scheme, WARNING_TEXT, buildScheme, hexToRgb, lchToDisplayRgb,
-  maxChroma, relativeChroma, rgbToHex, rgbToHsl, rgbToOklch, scale, shades, tints, toGamut, tones,
-  RGB,
+  HarmonyRule, LCH, RGB, RULES, Role, Scheme, WARNING_TEXT, buildScheme, hexToRgb, lchToDisplayRgb,
+  maxChroma, relativeChroma, rgbToHex, rgbToOklch, scale, shades, tints, toGamut, tones,
 } from '@harmoniee/color-core';
 import { addSwatches, getForeground, inPhotoshop, onForegroundChange, setForeground } from './ps';
 import { Wheel } from './wheel';
@@ -32,7 +31,12 @@ function loadState(): State {
   };
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    if (!raw) return fallback;
+    const s = { ...fallback, ...JSON.parse(raw) } as State;
+    // Older builds could save fractional slider values.
+    s.spread = Math.round(s.spread);
+    s.contrast = Math.round(s.contrast);
+    return s;
   } catch {
     return fallback;
   }
@@ -44,131 +48,168 @@ function saveState() {
 
 const hexOf = (lch: LCH) => rgbToHex(lchToDisplayRgb(lch));
 const grayOf = (l: number) => hexOf({ l, c: 0, h: 0 });
+const setStatus = (msg: string) => { $('status').textContent = msg; };
 
-function setStatus(msg: string) {
-  $('status').textContent = msg;
-}
+// Display widths for the proportion bar. Nuance and shadow have no fixed share,
+// so they get small slivers that are still easy to click.
+const BAR_WIDTH: Record<string, number> = { dominant: 60, secondary: 30, accent: 10, nuance: 5, shadow: 5 };
+const shareText = (r: Role) => (r.share ? `${Math.round(r.share * 100)}%` : '');
 
-// ---- Rendering -------------------------------------------------------------
+// ---- Wheel ---------------------------------------------------------------------
 
-const wheel = new Wheel($<HTMLCanvasElement>('wheel'), $('hueStrip'), {
-  onHue(h) {
-    const rel = relativeChroma(state.base);
+const wheel = new Wheel($('wheel'), $('lightBar'), {
+  onHueChroma(h, rel) {
     state.base = toGamut({ l: state.base.l, c: rel * maxChroma(state.base.l, h), h });
-    update();
+    scheduleUpdate();
   },
-  onLightChroma(l, rel) {
+  onLightness(l) {
+    const rel = relativeChroma(state.base);
     state.base = toGamut({ l, c: rel * maxChroma(l, state.base.h), h: state.base.h });
-    update();
+    scheduleUpdate();
   },
 });
+
+// ---- Rendering -------------------------------------------------------------------
 
 function renderHeader() {
   const rgb = lchToDisplayRgb(state.base);
   const hex = rgbToHex(rgb);
-  const hsl = rgbToHsl(rgb);
   const b = state.base;
   $('baseChip').style.backgroundColor = hex;
-  const hexInput = $<HTMLInputElement>('hexInput');
-  if (document.activeElement !== hexInput) hexInput.value = hex;
-  $('readouts').textContent =
-    `RGB ${rgb.r}, ${rgb.g}, ${rgb.b} · HSL ${Math.round(hsl.h)}, ${Math.round(hsl.s)}, ${Math.round(hsl.l)} · ` +
-    `OKLCH ${b.l.toFixed(2)}, ${b.c.toFixed(2)}, ${Math.round(b.h)}`;
+  $('hexText').textContent = hex;
+  $('roOklch').textContent = `OKLCH ${b.l.toFixed(2)} ${b.c.toFixed(2)} ${Math.round(b.h)}°`;
+  $('baseChip').title = `Base color, RGB ${rgb.r} ${rgb.g} ${rgb.b}`;
 
-  $<HTMLInputElement>('lInput').value = String(Math.round(b.l * 100));
-  $('lVal').textContent = b.l.toFixed(2);
-  const rel = relativeChroma(b);
-  $<HTMLInputElement>('cInput').value = String(Math.round(rel * 100));
-  $('cVal').textContent = `${Math.round(rel * 100)}%`;
+  // The UI accent follows the base color; text on it flips for contrast.
+  document.body.style.setProperty('--accent', hex);
+  document.body.style.setProperty('--on-accent', b.l > 0.62 ? '#1a1a1a' : '#ffffff');
 }
 
 function renderControls() {
   const info = RULES.find((r) => r.id === state.rule)!;
   $<HTMLSelectElement>('ruleSelect').value = state.rule;
   $<HTMLInputElement>('spreadInput').value = String(state.spread);
-  $('spreadVal').textContent = info.usesSpread ? `${state.spread}°` : '';
-  $('spreadRow').style.opacity = info.usesSpread ? '1' : '0.4';
+  $('spreadVal').textContent = info.usesSpread ? `${state.spread}°` : '--';
+  $('spreadRow').classList.toggle('disabled', !info.usesSpread);
   $<HTMLInputElement>('spreadInput').disabled = !info.usesSpread;
   $<HTMLInputElement>('contrastInput').value = String(state.contrast);
   $('contrastVal').textContent = String(state.contrast);
 }
 
+interface Band { bar: HTMLElement; barValue: HTMLElement }
+const bands: Band[] = [];
+/** What the hint line shows while the pointer is over a band; null = default. */
+let hovering: (() => string) | null = null;
+
+/** Builds the bar bands once; later renders only change colors. */
 function renderRoles() {
-  const box = $('roles');
-  box.innerHTML = '';
-  for (const role of scheme.roles) {
-    const row = document.createElement('div');
-    row.className = 'role';
-    row.title = `${role.hex} · click to set the brush color`;
+  scheme.roles.forEach((role, i) => {
+    const b = bands[i] ?? (bands[i] = buildBand(role, i, scheme.roles.length));
+    b.bar.style.backgroundColor = role.hex;
+    b.barValue.style.backgroundColor = grayOf(role.lch.l);
+  });
+  renderHint();
+}
 
-    const chip = document.createElement('div');
-    chip.className = 'chip';
-    chip.style.backgroundColor = role.hex;
-
-    const text = document.createElement('div');
-    text.className = 'col name';
-    const name = document.createElement('div');
-    name.textContent = role.share ? `${role.label} (${Math.round(role.share * 100)}%)` : role.label;
-    const hint = document.createElement('div');
-    hint.className = 'hint';
-    hint.textContent = role.hint;
-    text.appendChild(name);
-    text.appendChild(hint);
-
-    const gray = document.createElement('div');
-    gray.className = 'gray';
-    gray.title = `Value ${role.lch.l.toFixed(2)}`;
-    gray.style.backgroundColor = grayOf(role.lch.l);
-
-    row.appendChild(chip);
-    row.appendChild(text);
-    row.appendChild(gray);
-    row.addEventListener('click', () => pickColor(role.rgb, role.label));
-    box.appendChild(row);
+/**
+ * One fixed-height hint line carries guidance, value warnings and hover
+ * details, so changing colors never pushes the layout up or down.
+ */
+function renderHint() {
+  const hint = $('hint');
+  if (hovering) {
+    hint.textContent = hovering();
+    hint.classList.remove('warn');
+  } else if (scheme.warnings.length) {
+    hint.textContent = WARNING_TEXT[scheme.warnings[0]];
+    hint.classList.add('warn');
+  } else {
+    hint.textContent = 'Cover about 60% with the dominant, 30% secondary, 10% accent.';
+    hint.classList.remove('warn');
   }
+}
 
-  const warn = $('warnings');
-  warn.innerHTML = '';
-  for (const w of scheme.warnings) {
-    const d = document.createElement('div');
-    d.className = 'warning';
-    d.textContent = WARNING_TEXT[w];
-    warn.appendChild(d);
+function el(tag: string, className: string, text?: string): HTMLElement {
+  const e = document.createElement(tag);
+  e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function hover(target: HTMLElement, text: () => string) {
+  target.addEventListener('mouseenter', () => { hovering = text; renderHint(); });
+  target.addEventListener('mouseleave', () => { hovering = null; renderHint(); });
+}
+
+/**
+ * One band of the proportion bar (and its value strip). Hover shows the role,
+ * its hex and how to use it; click sets the brush color and copies the hex.
+ */
+function buildBand(role: Role, i: number, count: number): Band {
+  // Read the current role at event time, not the one from when the band was built.
+  const current = () => scheme.roles[i];
+  const ends = (i === 0 ? ' endL' : '') + (i === count - 1 ? ' endR' : '');
+
+  const bar = el('div', ends.trim());
+  bar.style.flex = String(BAR_WIDTH[role.id]);
+  bar.addEventListener('click', async () => {
+    const r = current();
+    await pickColor(r.rgb, r.label);
+    await copyHex(r.hex, r.label);
+  });
+  hover(bar, () => {
+    const r = current();
+    return `${r.label}${r.share ? ` ${shareText(r)}` : ''}  ${r.hex}. ${r.hint}. Click to use as brush and copy.`;
+  });
+  $('mixColor').appendChild(bar);
+
+  const barValue = el('div', ends.trim());
+  barValue.style.flex = String(BAR_WIDTH[role.id]);
+  barValue.title = 'Value (grayscale) of each role';
+  $('mixValue').appendChild(barValue);
+
+  return { bar, barValue };
+}
+
+async function copyHex(hex: string, label: string) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const clip: any = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+  try {
+    if (clip?.setContent) await clip.setContent({ 'text/plain': hex }); // UXP
+    else if (clip?.writeText) await clip.writeText(hex); // browser preview
+    else throw new Error('clipboard unavailable');
+    setStatus(inPhotoshop ? `Brush set to ${label}, ${hex} copied` : `Copied ${label} ${hex}`);
+  } catch (e) {
+    setStatus(`Couldn't copy ${hex}: ${(e as Error).message}`);
   }
 }
 
 let variationsOpen = false;
 
 function renderVariations() {
-  const box = $('variations');
   if (!variationsOpen) return;
+  const box = $('variations');
   box.innerHTML = '';
   const base = state.base;
   const { colors: scaleColors, baseIndex } = scale(base);
-  const rows: [string, LCH[], number][] = [
+  const groups: [string, LCH[], number][] = [
     ['Scale 50 to 950', scaleColors, baseIndex],
     ['Tints', tints(base), 0],
     ['Shades', shades(base), 0],
     ['Tones', tones(base), 0],
   ];
-  for (const [label, colors, baseIdx] of rows) {
-    const row = document.createElement('div');
-    row.className = 'varRow';
-    const lbl = document.createElement('div');
-    lbl.className = 'lbl';
-    lbl.textContent = label;
-    const strip = document.createElement('div');
-    strip.className = 'strip';
+  for (const [label, colors, baseIdx] of groups) {
+    const row = el('div', 'varRow');
+    row.appendChild(el('div', 'lbl', label));
+    const strip = el('div', 'strip');
     colors.forEach((c, i) => {
-      const cell = document.createElement('div');
       const rgb = lchToDisplayRgb(c);
+      const cell = el('div', [i === baseIdx ? 'base' : '', i === 0 ? 'endL' : '', i === colors.length - 1 ? 'endR' : ''].join(' ').trim());
       cell.style.backgroundColor = rgbToHex(rgb);
       cell.title = rgbToHex(rgb);
-      if (i === baseIdx) cell.className = 'base';
       cell.addEventListener('click', () => pickColor(rgb, label));
       strip.appendChild(cell);
     });
-    row.appendChild(lbl);
     row.appendChild(strip);
     box.appendChild(row);
   }
@@ -183,19 +224,40 @@ function update() {
   wheel.draw(state.base, scheme.harmony);
   renderRoles();
   renderVariations();
-  saveState();
+  scheduleSave();
 }
 
-// ---- Photoshop actions -------------------------------------------------------
+// Sliders and wheel drags fire many events per frame; coalesce them into one
+// render per animation frame so the panel stays responsive.
+let frameQueued = false;
+const nextFrame: (cb: () => void) => void =
+  typeof requestAnimationFrame === 'function' ? (cb) => { requestAnimationFrame(cb); } : (cb) => { setTimeout(cb, 16); };
+
+function scheduleUpdate() {
+  if (frameQueued) return;
+  frameQueued = true;
+  nextFrame(() => {
+    frameQueued = false;
+    update();
+  });
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveState, 400);
+}
+
+// ---- Photoshop actions -------------------------------------------------------------
 
 async function pickColor(rgb: RGB, label: string) {
-  if (!inPhotoshop) { setStatus(`${rgbToHex(rgb)} (preview mode, not in Photoshop)`); return; }
+  if (!inPhotoshop) { setStatus(`${rgbToHex(rgb)} (preview, not in Photoshop)`); return; }
   try {
     suppressFollowUntil = Date.now() + 800;
     await setForeground(rgb);
     setStatus(`Brush set to ${label} ${rgbToHex(rgb)}`);
   } catch (e) {
-    setStatus(`Could not set the brush color: ${(e as Error).message}`);
+    setStatus(`Couldn't set the brush color: ${(e as Error).message}`);
   }
 }
 
@@ -203,7 +265,7 @@ function baseFromForeground(announce: boolean) {
   const fg = getForeground();
   if (!fg) { if (announce) setStatus('Open in Photoshop to read the brush color'); return; }
   state.base = toGamut(rgbToOklch(fg));
-  update();
+  scheduleUpdate();
   if (announce) setStatus(`Base set from brush ${rgbToHex(fg)}`);
 }
 
@@ -211,18 +273,43 @@ async function addAllSwatches() {
   if (!inPhotoshop) { setStatus('Open in Photoshop to add swatches'); return; }
   const rule = RULES.find((r) => r.id === state.rule)!.label;
   const list = scheme.roles.map((r) => ({
-    name: `Harmoniee ${rule}: ${r.label}${r.share ? ` ${Math.round(r.share * 100)}%` : ''} ${r.hex}`,
+    name: `Harmoniee ${rule}: ${r.label}${r.share ? ` ${shareText(r)}` : ''} ${r.hex}`,
     rgb: r.rgb,
   }));
   try {
     await addSwatches(list);
-    setStatus(`Added ${list.length} swatches to the Swatches panel`);
+    setStatus(`Added ${list.length} swatches`);
   } catch (e) {
-    setStatus(`Could not add swatches: ${(e as Error).message}`);
+    setStatus(`Couldn't add swatches: ${(e as Error).message}`);
   }
 }
 
-// ---- Wiring ------------------------------------------------------------------
+// ---- Wiring ------------------------------------------------------------------------
+
+/** Click or Enter/Space on a plain element used as a button. */
+function onPress(target: HTMLElement, fn: () => void) {
+  target.addEventListener('click', fn);
+  target.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); }
+  });
+}
+
+/**
+ * Photoshop's <sp-checkbox> follows the host theme. Outside Photoshop (browser
+ * preview) it doesn't exist, so swap in a native checkbox with the same label.
+ */
+function followCheckbox(): { checked: boolean; addEventListener: HTMLElement['addEventListener'] } {
+  const sp = $('followFg') as HTMLElement & { checked: boolean };
+  if (inPhotoshop) return sp;
+  const label = document.createElement('label');
+  label.className = 'nativeCheck';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  label.appendChild(box);
+  label.appendChild(document.createTextNode('Follow brush color'));
+  sp.replaceWith(label);
+  return box;
+}
 
 function init() {
   const select = $<HTMLSelectElement>('ruleSelect');
@@ -236,56 +323,66 @@ function init() {
     state.rule = select.value as HarmonyRule;
     const info = RULES.find((r) => r.id === state.rule)!;
     if (info.usesSpread) state.spread = info.defaultSpread;
-    update();
+    scheduleUpdate();
   });
 
-  const num = (id: string) => Number($<HTMLInputElement>(id).value);
-  $('spreadInput').addEventListener('input', () => { state.spread = num('spreadInput'); update(); });
-  $('contrastInput').addEventListener('input', () => { state.contrast = num('contrastInput'); update(); });
-  $('lInput').addEventListener('input', () => {
-    const l = num('lInput') / 100;
-    const rel = relativeChroma(state.base);
-    state.base = toGamut({ l, c: rel * maxChroma(l, state.base.h), h: state.base.h });
-    update();
-  });
-  $('cInput').addEventListener('input', () => {
-    const rel = num('cInput') / 100;
-    state.base = toGamut({ ...state.base, c: rel * maxChroma(state.base.l, state.base.h) });
-    update();
-  });
+  // UXP range inputs report fractional values; keep the model in whole steps.
+  const num = (id: string) => Math.round(Number($<HTMLInputElement>(id).value));
+  $('spreadInput').addEventListener('input', () => { state.spread = num('spreadInput'); scheduleUpdate(); });
+  $('contrastInput').addEventListener('input', () => { state.contrast = num('contrastInput'); scheduleUpdate(); });
 
-  const hexInput = $<HTMLInputElement>('hexInput');
-  const applyHex = () => {
-    const rgb = hexToRgb(hexInput.value);
-    if (!rgb) { setStatus('Type a hex color like #C2B15B'); return; }
-    state.base = rgbToOklch(rgb);
-    update();
+  // Hex field: shows text; click to edit, Enter or leaving the field applies it.
+  const hexField = $('hexField'), hexText = $('hexText'), hexInput = $<HTMLInputElement>('hexInput');
+  const endEdit = (apply: boolean) => {
+    if (hexInput.classList.contains('hidden')) return;
+    if (apply) {
+      const rgb = hexToRgb(hexInput.value);
+      if (rgb) { state.base = rgbToOklch(rgb); scheduleUpdate(); }
+      else setStatus('Type a hex color like #C2B15B');
+    }
+    hexInput.classList.add('hidden');
+    hexText.classList.remove('hidden');
   };
-  hexInput.addEventListener('change', applyHex);
-  hexInput.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') applyHex(); });
+  hexField.addEventListener('click', () => {
+    if (!hexInput.classList.contains('hidden')) return;
+    hexInput.value = hexText.textContent ?? '';
+    hexText.classList.add('hidden');
+    hexInput.classList.remove('hidden');
+    hexInput.focus();
+    hexInput.select();
+  });
+  hexInput.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter') endEdit(true);
+    if (e.key === 'Escape') endEdit(false);
+  });
+  hexInput.addEventListener('blur', () => endEdit(true));
 
-  $('fromFg').addEventListener('click', () => baseFromForeground(true));
-  const follow = $<HTMLInputElement>('followFg');
+  onPress($('fromFg'), () => baseFromForeground(true));
+  const follow = followCheckbox();
   follow.checked = state.follow;
-  follow.addEventListener('change', () => { state.follow = follow.checked; saveState(); });
+  follow.addEventListener('change', () => { state.follow = !!follow.checked; saveState(); });
   onForegroundChange(() => {
     if (!state.follow || Date.now() < suppressFollowUntil) return;
     baseFromForeground(false);
   });
 
-  $('toggleVariations').addEventListener('click', () => {
+  const toggle = $('toggleVariations');
+  const setToggle = () => { toggle.textContent = `${variationsOpen ? '▾' : '▸'}  Variations`; };
+  setToggle();
+  onPress(toggle, () => {
     variationsOpen = !variationsOpen;
     $('variations').classList.toggle('hidden', !variationsOpen);
-    $('toggleVariations').innerHTML = `${variationsOpen ? '&#9662;' : '&#9656;'} Variations`;
+    setToggle();
     renderVariations();
   });
 
-  $('addSwatches').addEventListener('click', addAllSwatches);
+  onPress($('addSwatches'), addAllSwatches);
+
+  // Browser preview only: #expand opens every section for review screenshots.
+  if (typeof location !== 'undefined' && location.hash === '#expand') toggle.click();
 
   update();
-  setStatus(
-    `${inPhotoshop ? 'Connected to Photoshop' : 'Preview mode (not in Photoshop)'} · wheel: ${wheel.mode}`,
-  );
+  setStatus(inPhotoshop ? '' : 'Preview mode, not in Photoshop');
 }
 
 init();

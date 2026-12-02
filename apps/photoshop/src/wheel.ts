@@ -1,172 +1,137 @@
-// The harmony wheel: an OKLCH hue ring with a lightness/chroma square inside.
-// UXP's canvas supports paths, arcs and fills (no images or pixel access), so
-// everything is drawn as filled shapes. If canvas is unavailable we fall back
-// to a clickable hue strip.
-import {
-  LCH, lchToDisplayRgb, maxChroma, normHue, relativeChroma, rgbToHex,
-} from '@harmoniee/color-core';
+// The harmony wheel: a pre-rendered OKLCH disc (one image per lightness step)
+// with handle elements on top, plus a lightness bar. No canvas: images draw
+// instantly in UXP, and an update only moves handles, recolors a few bar
+// segments, and swaps the disc image when lightness crosses a step.
+import { LCH, lchToDisplayRgb, maxChroma, normHue, relativeChroma, rgbToHex } from '@harmoniee/color-core';
+import { CENTER, Density, RADIUS, WHEEL, discFile, discPoint } from './geom';
 
 export interface WheelCallbacks {
-  /** Hue picked on the ring. */
-  onHue(h: number): void;
-  /** Lightness and relative chroma picked in the square. */
-  onLightChroma(l: number, rel: number): void;
+  /** Hue and relative chroma picked on the disc. */
+  onHueChroma(h: number, rel: number): void;
+  /** Lightness picked on the bar. */
+  onLightness(l: number): void;
 }
 
-const SIZE = 220;
-const C = SIZE / 2;
-const R_OUT = 104;
-const R_IN = 84;
-const SQ = 104; // inner square side
-const SQ0 = C - SQ / 2;
-const RING_STEPS = 120;
-const SQ_CELLS = 16;
+const hexOf = (c: LCH) => rgbToHex(lchToDisplayRgb(c));
+const MAX_HANDLES = 4;
+const BAR_SEGMENTS = 40;
+const BAR_L_MIN = 0.05, BAR_L_MAX = 0.97;
+const density: Density =
+  typeof window !== 'undefined' && (window.devicePixelRatio || 1) >= 1.5 ? 2 : 1;
 
-const css = (lch: LCH) => rgbToHex(lchToDisplayRgb(lch));
-const rad = (deg: number) => (deg * Math.PI) / 180;
+type Move = (e: MouseEvent) => void;
 
-export type WheelMode = 'canvas' | 'strip';
+/**
+ * Pointer + mouse dragging that works in UXP: UXP doesn't reliably deliver
+ * document-level mouse moves, so we listen on the element (with pointer capture
+ * where supported) and on the document.
+ */
+function draggable(el: HTMLElement, onStart: (e: MouseEvent) => boolean, onMove: Move) {
+  let active = false;
+  const start = (e: MouseEvent) => {
+    if (!onStart(e)) return;
+    active = true;
+    e.preventDefault();
+    const id = (e as PointerEvent).pointerId;
+    if (id !== undefined) {
+      try { el.setPointerCapture(id); } catch { /* not supported */ }
+    }
+    onMove(e);
+  };
+  const move = (e: MouseEvent) => { if (active) { e.preventDefault(); onMove(e); } };
+  const end = () => { active = false; };
+  const on = (t: EventTarget, type: string, fn: Move | (() => void)) => t.addEventListener(type, fn as EventListener);
+  on(el, 'pointerdown', start);
+  on(el, 'mousedown', start);
+  for (const t of [el, document]) {
+    on(t, 'pointermove', move);
+    on(t, 'mousemove', move);
+    on(t, 'pointerup', end);
+    on(t, 'mouseup', end);
+    on(t, 'pointercancel', end);
+  }
+}
 
 export class Wheel {
-  mode: WheelMode = 'canvas';
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private ctx: any = null;
-  private drag: 'ring' | 'square' | null = null;
+  private disc: HTMLImageElement;
+  private handles: HTMLElement[] = [];
+  private discSrc = '';
+  private segments: HTMLElement[] = [];
+  private thumb: HTMLElement;
 
-  constructor(
-    private canvas: HTMLCanvasElement,
-    private strip: HTMLElement,
-    private cb: WheelCallbacks,
-  ) {
-    try {
-      this.ctx = canvas.getContext('2d');
-      if (!this.ctx || typeof this.ctx.arc !== 'function') throw new Error('no 2d context');
-      this.bindCanvas();
-    } catch {
-      this.mode = 'strip';
-      canvas.classList.add('hidden');
-      strip.classList.remove('hidden');
-      this.buildStrip();
+  constructor(private root: HTMLElement, private bar: HTMLElement, private cb: WheelCallbacks) {
+    root.style.width = `${WHEEL}px`;
+    root.style.height = `${WHEEL}px`;
+    this.disc = document.createElement('img');
+    this.disc.width = WHEEL;
+    this.disc.height = WHEEL;
+    this.disc.setAttribute('draggable', 'false');
+    this.disc.addEventListener('dragstart', (e) => e.preventDefault());
+    root.appendChild(this.disc);
+    for (let i = MAX_HANDLES - 1; i >= 0; i--) {
+      // Partners first so the base handle sits on top.
+      const h = document.createElement('div');
+      h.className = i === 0 ? 'handle base' : 'handle';
+      root.appendChild(h);
+      this.handles[i] = h;
     }
+
+    for (let i = 0; i < BAR_SEGMENTS; i++) {
+      const s = document.createElement('div');
+      if (i === 0) s.className = 'endL';
+      if (i === BAR_SEGMENTS - 1) s.className = 'endR';
+      bar.appendChild(s);
+      this.segments.push(s);
+    }
+    this.thumb = document.createElement('div');
+    this.thumb.className = 'barThumb';
+    bar.appendChild(this.thumb);
+
+    draggable(root, (e) => {
+      const [x, y] = this.local(root, e);
+      return Math.hypot(x - CENTER, y - CENTER) <= RADIUS + 8;
+    }, (e) => {
+      const [x, y] = this.local(root, e);
+      const h = normHue((Math.atan2(y - CENTER, x - CENTER) * 180) / Math.PI + 90);
+      const rel = Math.min(1, Math.hypot(x - CENTER, y - CENTER) / RADIUS);
+      this.cb.onHueChroma(h, rel);
+    });
+    draggable(bar, () => true, (e) => {
+      const [x] = this.local(bar, e);
+      const t = Math.min(1, Math.max(0, x / (bar.getBoundingClientRect().width || 1)));
+      this.cb.onLightness(BAR_L_MIN + t * (BAR_L_MAX - BAR_L_MIN));
+    });
+  }
+
+  private local(el: HTMLElement, e: MouseEvent): [number, number] {
+    const r = el.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
   }
 
   draw(base: LCH, harmony: LCH[]): void {
-    if (this.mode !== 'canvas') return;
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, SIZE, SIZE);
-
-    // Ring: vivid hues at a readable lightness so it never turns gray.
-    const ringL = Math.min(0.82, Math.max(0.55, base.l));
-    for (let i = 0; i < RING_STEPS; i++) {
-      const h0 = (i / RING_STEPS) * 360;
-      const h1 = ((i + 1.15) / RING_STEPS) * 360;
-      const hm = (h0 + h1) / 2;
-      ctx.beginPath();
-      ctx.arc(C, C, R_OUT, rad(h0 - 90), rad(h1 - 90), false);
-      ctx.arc(C, C, R_IN, rad(h1 - 90), rad(h0 - 90), true);
-      ctx.closePath();
-      ctx.fillStyle = css({ l: ringL, c: maxChroma(ringL, hm) * 0.9, h: hm });
-      ctx.fill();
+    const src = discFile(base.l, density);
+    if (src !== this.discSrc) {
+      this.disc.src = src;
+      this.discSrc = src;
     }
-
-    // Square: x = relative chroma 0..1, y = lightness 1..0, at the base hue.
-    const cell = SQ / SQ_CELLS;
-    for (let yi = 0; yi < SQ_CELLS; yi++) {
-      const l = 1 - (yi + 0.5) / SQ_CELLS;
-      const max = maxChroma(l, base.h);
-      for (let xi = 0; xi < SQ_CELLS; xi++) {
-        const rel = (xi + 0.5) / SQ_CELLS;
-        ctx.fillStyle = css({ l, c: rel * max, h: base.h });
-        ctx.fillRect(SQ0 + xi * cell, SQ0 + yi * cell, cell + 0.5, cell + 0.5);
-      }
-    }
-
-    // Harmony shape connecting the handles.
-    const pts = harmony.map((c) => this.ringPoint(c.h));
-    if (pts.length > 1) {
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]);
-      if (pts.length > 2) ctx.closePath();
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-
-    // Handles: base is larger.
-    harmony.forEach((c, i) => {
-      const [x, y] = this.ringPoint(c.h);
-      this.handle(x, y, i === 0 ? 8 : 6, css(c));
+    this.handles.forEach((el, i) => {
+      const c = harmony[i];
+      if (!c) { el.style.display = 'none'; return; }
+      const [x, y] = discPoint(c.h, relativeChroma(c));
+      el.style.display = 'block';
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      el.style.backgroundColor = hexOf(c);
     });
 
-    // Base marker inside the square.
-    const sx = SQ0 + relativeChroma(base) * SQ;
-    const sy = SQ0 + (1 - base.l) * SQ;
-    this.handle(sx, sy, 6, css(base));
-  }
-
-  private handle(x: number, y: number, r: number, fill: string) {
-    const ctx = this.ctx;
-    ctx.beginPath();
-    ctx.arc(x, y, r + 1.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#000000';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x, y, r - 2, 0, Math.PI * 2);
-    ctx.fillStyle = fill;
-    ctx.fill();
-  }
-
-  private ringPoint(h: number): [number, number] {
-    const r = (R_OUT + R_IN) / 2;
-    return [C + r * Math.cos(rad(h - 90)), C + r * Math.sin(rad(h - 90))];
-  }
-
-  private bindCanvas() {
-    const pos = (e: MouseEvent): [number, number] => {
-      const rect = this.canvas.getBoundingClientRect();
-      const sx = SIZE / (rect.width || SIZE);
-      return [(e.clientX - rect.left) * sx, (e.clientY - rect.top) * sx];
-    };
-    const apply = (x: number, y: number) => {
-      if (this.drag === 'ring') {
-        this.cb.onHue(normHue((Math.atan2(y - C, x - C) * 180) / Math.PI + 90));
-      } else if (this.drag === 'square') {
-        const rel = Math.min(1, Math.max(0, (x - SQ0) / SQ));
-        const l = Math.min(0.98, Math.max(0.02, 1 - (y - SQ0) / SQ));
-        this.cb.onLightChroma(l, rel);
-      }
-    };
-    this.canvas.addEventListener('mousedown', (e: MouseEvent) => {
-      const [x, y] = pos(e);
-      const d = Math.hypot(x - C, y - C);
-      if (d >= R_IN - 6 && d <= R_OUT + 6) this.drag = 'ring';
-      else if (x >= SQ0 && x <= SQ0 + SQ && y >= SQ0 && y <= SQ0 + SQ) this.drag = 'square';
-      else return;
-      apply(x, y);
+    // Lightness bar at the base's hue and relative chroma.
+    const rel = relativeChroma(base);
+    this.segments.forEach((s, i) => {
+      const l = BAR_L_MIN + ((i + 0.5) / BAR_SEGMENTS) * (BAR_L_MAX - BAR_L_MIN);
+      s.style.backgroundColor = hexOf({ l, c: rel * maxChroma(l, base.h), h: base.h });
     });
-    this.canvas.addEventListener('mousemove', (e: MouseEvent) => {
-      if (!this.drag) return;
-      const [x, y] = pos(e);
-      apply(x, y);
-    });
-    const stop = () => { this.drag = null; };
-    this.canvas.addEventListener('mouseup', stop);
-    this.canvas.addEventListener('mouseleave', stop);
-  }
-
-  private buildStrip() {
-    for (let i = 0; i < 36; i++) {
-      const h = i * 10;
-      const d = document.createElement('div');
-      d.style.backgroundColor = css({ l: 0.7, c: maxChroma(0.7, h) * 0.9, h });
-      d.title = `Hue ${h}°`;
-      d.addEventListener('click', () => this.cb.onHue(h));
-      this.strip.appendChild(d);
-    }
+    const t = (base.l - BAR_L_MIN) / (BAR_L_MAX - BAR_L_MIN);
+    this.thumb.style.left = `${Math.min(100, Math.max(0, t * 100))}%`;
+    this.thumb.style.backgroundColor = hexOf(base);
   }
 }

@@ -5,74 +5,66 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+<div id="scroller">
+
+  <!--
+    Photoshop restyles native <button>, <input type=text> and checkboxes with its
+    own chrome, which clashed with the panel. Buttons are plain elements styled
+    here, the hex field shows text until clicked, and the checkbox is
+    Photoshop's own <sp-checkbox> so it follows the host theme.
+  -->
+
   <!-- Base color -->
-  <section class="row header">
-    <div id="baseChip" class="chip big" title="Base color"></div>
-    <div class="col grow">
-      <div class="row">
-        <input id="hexInput" class="hex" type="text" value="#C2B15B" maxlength="7" />
-        <button id="fromFg" class="small" title="Use Photoshop's foreground color as the base">From brush</button>
+  <header class="base">
+    <div id="baseChip" class="baseChip" title="Base color"></div>
+    <div class="baseText">
+      <div id="hexField" class="hexField" title="Click to type a hex color">
+        <span id="hexText"></span>
+        <input id="hexInput" class="hexInput hidden" type="text" maxlength="7" spellcheck="false" />
       </div>
-      <div id="readouts" class="readouts"></div>
+      <div id="roOklch" class="readout"></div>
     </div>
-  </section>
-  <label class="row check">
-    <input id="followFg" type="checkbox" checked /> <span>Follow brush color changes</span>
-  </label>
+    <div id="fromFg" class="btn pill" role="button" tabindex="0" title="Use Photoshop's brush color as the base">From brush</div>
+  </header>
+  <div class="follow" title="Update the base when you pick a new brush color in Photoshop">
+    <sp-checkbox id="followFg" checked>Follow brush color</sp-checkbox>
+  </div>
 
   <!-- Wheel -->
-  <section class="wheelBox">
-    <canvas id="wheel" width="220" height="220"></canvas>
-    <div id="hueStrip" class="hueStrip hidden"></div>
-  </section>
-  <div class="slider">
-    <span class="lbl">Lightness</span>
-    <input id="lInput" type="range" min="5" max="98" value="76" />
-    <span id="lVal" class="val"></span>
-  </div>
-  <div class="slider">
-    <span class="lbl">Chroma</span>
-    <input id="cInput" type="range" min="0" max="100" value="60" />
-    <span id="cVal" class="val"></span>
-  </div>
+  <div class="wheelWrap"><div id="wheel" class="wheel"></div></div>
+  <div id="lightBar" class="lightBar" title="Lightness"></div>
 
   <!-- Rule controls -->
-  <section class="controls">
-    <div class="slider">
-      <span class="lbl">Harmony rule</span>
-      <select id="ruleSelect"></select>
-    </div>
-    <div class="slider" id="spreadRow">
-      <span class="lbl">Spread angle</span>
-      <input id="spreadInput" type="range" min="5" max="90" value="30" />
-      <span id="spreadVal" class="val"></span>
-    </div>
-    <div class="slider">
-      <span class="lbl">Tone contrast</span>
-      <input id="contrastInput" type="range" min="0" max="100" value="28" />
-      <span id="contrastVal" class="val"></span>
-    </div>
-  </section>
+  <div class="field">
+    <select id="ruleSelect"></select>
+  </div>
+  <div class="field slider" id="spreadRow">
+    <span class="lbl">Spread</span>
+    <input id="spreadInput" type="range" min="5" max="90" step="1" value="30" />
+    <span id="spreadVal" class="val"></span>
+  </div>
+  <div class="field slider">
+    <span class="lbl">Contrast</span>
+    <input id="contrastInput" type="range" min="0" max="100" step="1" value="28" />
+    <span id="contrastVal" class="val"></span>
+  </div>
 
-  <!-- Roles -->
-  <section>
-    <div class="sectionTitle">Click a swatch to set the brush color</div>
-    <div id="roles"></div>
-    <div id="warnings"></div>
-  </section>
+  <!-- The scheme in proportion: color on top, value (grayscale) underneath -->
+  <div class="mix">
+    <div id="mixColor" class="mixColor"></div>
+    <div id="mixValue" class="mixValue"></div>
+  </div>
+  <div id="hint" class="hint"></div>
+
 
   <!-- Variations -->
-  <section>
-    <button id="toggleVariations" class="link">&#9656; Variations</button>
-    <div id="variations" class="hidden"></div>
-  </section>
+  <div id="toggleVariations" class="disclosure" role="button" tabindex="0"></div>
+  <div id="variations" class="hidden"></div>
 
-  <!-- Apply -->
-  <section class="row apply">
-    <button id="addSwatches" class="grow">Add to Swatches</button>
-  </section>
+  <div id="addSwatches" class="btn primary" role="button" tabindex="0">Add 5 swatches</div>
   <div id="status" class="status"></div>
 
-  <script src="index.js"></script>
+</div>
+<script src="index.js"></script>
 </body>
 </html>
