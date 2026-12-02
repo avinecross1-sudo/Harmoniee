@@ -5,6 +5,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+<div id="scroller">
   <!-- Base color -->
   <section class="row header">
     <div id="baseChip" class="chip big" title="Base color"></div>
@@ -22,7 +23,10 @@
 
   <!-- Wheel -->
   <section class="wheelBox">
-    <canvas id="wheel" width="220" height="220"></canvas>
+    <div class="wheelStack">
+      <canvas id="wheelBg" width="220" height="220"></canvas>
+      <canvas id="wheel" width="220" height="220"></canvas>
+    </div>
     <div id="hueStrip" class="hueStrip hidden"></div>
   </section>
   <div class="slider">
@@ -73,6 +77,7 @@
   </section>
   <div id="status" class="status"></div>
 
+</div>
   <script src="index.js"></script>
 </body>
 </html>

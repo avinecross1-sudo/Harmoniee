@@ -1,7 +1,12 @@
 /* UXP has no CSS grid and limited flex gap support, so spacing uses margins. */
-body {
-  margin: 0;
+/* UXP panels don't scroll the body, so content lives in a full-size scroller. */
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+#scroller {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  overflow-y: auto;
   padding: 10px 12px;
+}
+body {
   color: var(--uxp-host-text-color, #ddd);
   background-color: var(--uxp-host-background-color, #323232);
   font-size: 12px;
@@ -24,7 +29,8 @@ section { margin-bottom: 10px; }
 .check { margin: 0 0 8px 0; font-size: 11px; }
 
 .wheelBox { display: flex; justify-content: center; margin: 4px 0; }
-#wheel { width: 220px; height: 220px; }
+.wheelStack { position: relative; width: 220px; height: 220px; }
+.wheelStack canvas { position: absolute; top: 0; left: 0; width: 220px; height: 220px; }
 .hueStrip { display: flex; flex-direction: row; width: 100%; height: 28px; }
 .hueStrip div { flex: 1; height: 28px; }
 

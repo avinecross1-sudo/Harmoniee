@@ -8,9 +8,26 @@ export function inGamut(lch: LCH): boolean {
   return lin.every((v) => v >= -EPS && v <= 1 + EPS);
 }
 
-/** Largest chroma that stays inside sRGB at this lightness and hue. */
+const chromaCache = new Map<number, number>();
+const CACHE_LIMIT = 20000;
+
+/**
+ * Largest chroma that stays inside sRGB at this lightness and hue.
+ * Memoized on L (to 0.0005) and h (to 0.05 degrees) because the UI calls it
+ * hundreds of times per redraw.
+ */
 export function maxChroma(l: number, h: number): number {
   if (l <= 0 || l >= 1) return 0;
+  const key = Math.round(l * 2000) * 10000 + Math.round((((h % 360) + 360) % 360) * 20);
+  const hit = chromaCache.get(key);
+  if (hit !== undefined) return hit;
+  const value = searchMaxChroma(l, h);
+  if (chromaCache.size >= CACHE_LIMIT) chromaCache.clear();
+  chromaCache.set(key, value);
+  return value;
+}
+
+function searchMaxChroma(l: number, h: number): number {
   let lo = 0, hi = 0.4;
   for (let i = 0; i < 24; i++) {
     const mid = (lo + hi) / 2;
@@ -29,7 +46,9 @@ export function toGamut(lch: LCH): LCH {
   const c = Math.max(0, lch.c);
   const fixed = { l, c, h: lch.h };
   if (inGamut(fixed)) return fixed;
-  return { l, c: Math.min(c, maxChroma(l, lch.h)), h: lch.h };
+  const quick = { l, c: Math.min(c, maxChroma(l, lch.h)), h: lch.h };
+  // The memoized max can be a hair off between cache buckets; fall back to an exact search.
+  return inGamut(quick) ? quick : { l, c: Math.min(c, searchMaxChroma(l, lch.h)), h: lch.h };
 }
 
 /** OKLCH to a clamped, in-gamut 0..255 sRGB color. */

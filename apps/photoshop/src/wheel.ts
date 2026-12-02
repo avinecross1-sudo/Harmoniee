@@ -21,6 +21,7 @@ const SQ = 104; // inner square side
 const SQ0 = C - SQ / 2;
 const RING_STEPS = 120;
 const SQ_CELLS = 16;
+const RING_L = 0.72;
 
 const css = (lch: LCH) => rgbToHex(lchToDisplayRgb(lch));
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -29,22 +30,30 @@ export type WheelMode = 'canvas' | 'strip';
 
 export class Wheel {
   mode: WheelMode = 'canvas';
+  // Two stacked canvases: the background (ring + square) is redrawn only when
+  // the hue changes; the foreground (handles) is cheap and redrawn every update.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private bg: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private ctx: any = null;
   private drag: 'ring' | 'square' | null = null;
+  private ringDrawn = false;
+  private squareHue = -1;
 
   constructor(
     private canvas: HTMLCanvasElement,
+    bgCanvas: HTMLCanvasElement,
     private strip: HTMLElement,
     private cb: WheelCallbacks,
   ) {
     try {
+      this.bg = bgCanvas.getContext('2d');
       this.ctx = canvas.getContext('2d');
-      if (!this.ctx || typeof this.ctx.arc !== 'function') throw new Error('no 2d context');
+      if (!this.ctx || !this.bg || typeof this.ctx.arc !== 'function') throw new Error('no 2d context');
       this.bindCanvas();
     } catch {
       this.mode = 'strip';
-      canvas.classList.add('hidden');
+      (canvas.parentElement ?? canvas).classList.add('hidden');
       strip.classList.remove('hidden');
       this.buildStrip();
     }
@@ -52,12 +61,20 @@ export class Wheel {
 
   draw(base: LCH, harmony: LCH[]): void {
     if (this.mode !== 'canvas') return;
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, SIZE, SIZE);
+    const hueKey = Math.round(base.h / 2) * 2;
+    if (!this.ringDrawn || hueKey !== this.squareHue) {
+      this.drawBackground(hueKey);
+      this.ringDrawn = true;
+      this.squareHue = hueKey;
+    }
+    this.drawHandles(base, harmony);
+  }
 
-    // Ring: vivid hues at a readable lightness so it never turns gray.
-    const ringL = Math.min(0.82, Math.max(0.55, base.l));
-    for (let i = 0; i < RING_STEPS; i++) {
+  private drawBackground(hue: number) {
+    const ctx = this.bg;
+    // Ring: vivid hues at a fixed, readable lightness. Drawn once.
+    const ringL = RING_L;
+    for (let i = 0; i < (this.ringDrawn ? 0 : RING_STEPS); i++) {
       const h0 = (i / RING_STEPS) * 360;
       const h1 = ((i + 1.15) / RING_STEPS) * 360;
       const hm = (h0 + h1) / 2;
@@ -70,16 +87,22 @@ export class Wheel {
     }
 
     // Square: x = relative chroma 0..1, y = lightness 1..0, at the base hue.
+    // Opaque cells, so no clear is needed and the ring is left untouched.
     const cell = SQ / SQ_CELLS;
     for (let yi = 0; yi < SQ_CELLS; yi++) {
       const l = 1 - (yi + 0.5) / SQ_CELLS;
-      const max = maxChroma(l, base.h);
+      const max = maxChroma(l, hue);
       for (let xi = 0; xi < SQ_CELLS; xi++) {
         const rel = (xi + 0.5) / SQ_CELLS;
-        ctx.fillStyle = css({ l, c: rel * max, h: base.h });
+        ctx.fillStyle = css({ l, c: rel * max, h: hue });
         ctx.fillRect(SQ0 + xi * cell, SQ0 + yi * cell, cell + 0.5, cell + 0.5);
       }
     }
+  }
+
+  private drawHandles(base: LCH, harmony: LCH[]) {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, SIZE, SIZE);
 
     // Harmony shape connecting the handles.
     const pts = harmony.map((c) => this.ringPoint(c.h));

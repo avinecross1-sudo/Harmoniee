@@ -51,15 +51,15 @@ function setStatus(msg: string) {
 
 // ---- Rendering -------------------------------------------------------------
 
-const wheel = new Wheel($<HTMLCanvasElement>('wheel'), $('hueStrip'), {
+const wheel = new Wheel($<HTMLCanvasElement>('wheel'), $<HTMLCanvasElement>('wheelBg'), $('hueStrip'), {
   onHue(h) {
     const rel = relativeChroma(state.base);
     state.base = toGamut({ l: state.base.l, c: rel * maxChroma(state.base.l, h), h });
-    update();
+    scheduleUpdate();
   },
   onLightChroma(l, rel) {
     state.base = toGamut({ l, c: rel * maxChroma(l, state.base.h), h: state.base.h });
-    update();
+    scheduleUpdate();
   },
 });
 
@@ -93,40 +93,51 @@ function renderControls() {
   $('contrastVal').textContent = String(state.contrast);
 }
 
+interface RoleRow { row: HTMLElement; chip: HTMLElement; name: HTMLElement; hint: HTMLElement; gray: HTMLElement }
+const roleRows: RoleRow[] = [];
+let lastWarnings = '';
+
+/** Builds the five role rows once; later renders only update colors and text. */
 function renderRoles() {
   const box = $('roles');
-  box.innerHTML = '';
-  for (const role of scheme.roles) {
-    const row = document.createElement('div');
-    row.className = 'role';
-    row.title = `${role.hex} · click to set the brush color`;
+  scheme.roles.forEach((role, i) => {
+    let r = roleRows[i];
+    if (!r) {
+      const row = document.createElement('div');
+      row.className = 'role';
+      const chip = document.createElement('div');
+      chip.className = 'chip';
+      const text = document.createElement('div');
+      text.className = 'col name';
+      const name = document.createElement('div');
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      text.appendChild(name);
+      text.appendChild(hint);
+      const gray = document.createElement('div');
+      gray.className = 'gray';
+      row.appendChild(chip);
+      row.appendChild(text);
+      row.appendChild(gray);
+      // Read the current role at click time, not the one from when the row was built.
+      row.addEventListener('click', () => {
+        const current = scheme.roles[i];
+        pickColor(current.rgb, current.label);
+      });
+      box.appendChild(row);
+      r = roleRows[i] = { row, chip, name, hint, gray };
+      name.textContent = role.share ? `${role.label} (${Math.round(role.share * 100)}%)` : role.label;
+      hint.textContent = role.hint;
+    }
+    r.row.title = `${role.hex} · click to set the brush color`;
+    r.chip.style.backgroundColor = role.hex;
+    r.gray.title = `Value ${role.lch.l.toFixed(2)}`;
+    r.gray.style.backgroundColor = grayOf(role.lch.l);
+  });
 
-    const chip = document.createElement('div');
-    chip.className = 'chip';
-    chip.style.backgroundColor = role.hex;
-
-    const text = document.createElement('div');
-    text.className = 'col name';
-    const name = document.createElement('div');
-    name.textContent = role.share ? `${role.label} (${Math.round(role.share * 100)}%)` : role.label;
-    const hint = document.createElement('div');
-    hint.className = 'hint';
-    hint.textContent = role.hint;
-    text.appendChild(name);
-    text.appendChild(hint);
-
-    const gray = document.createElement('div');
-    gray.className = 'gray';
-    gray.title = `Value ${role.lch.l.toFixed(2)}`;
-    gray.style.backgroundColor = grayOf(role.lch.l);
-
-    row.appendChild(chip);
-    row.appendChild(text);
-    row.appendChild(gray);
-    row.addEventListener('click', () => pickColor(role.rgb, role.label));
-    box.appendChild(row);
-  }
-
+  const key = scheme.warnings.join('|');
+  if (key === lastWarnings) return;
+  lastWarnings = key;
   const warn = $('warnings');
   warn.innerHTML = '';
   for (const w of scheme.warnings) {
@@ -183,7 +194,28 @@ function update() {
   wheel.draw(state.base, scheme.harmony);
   renderRoles();
   renderVariations();
-  saveState();
+  scheduleSave();
+}
+
+// Sliders and wheel drags fire many events per frame; coalesce them into one
+// render per animation frame so the panel stays responsive.
+let frameQueued = false;
+const nextFrame: (cb: () => void) => void =
+  typeof requestAnimationFrame === 'function' ? (cb) => { requestAnimationFrame(cb); } : (cb) => { setTimeout(cb, 16); };
+
+function scheduleUpdate() {
+  if (frameQueued) return;
+  frameQueued = true;
+  nextFrame(() => {
+    frameQueued = false;
+    update();
+  });
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveState, 400);
 }
 
 // ---- Photoshop actions -------------------------------------------------------
@@ -240,18 +272,18 @@ function init() {
   });
 
   const num = (id: string) => Number($<HTMLInputElement>(id).value);
-  $('spreadInput').addEventListener('input', () => { state.spread = num('spreadInput'); update(); });
-  $('contrastInput').addEventListener('input', () => { state.contrast = num('contrastInput'); update(); });
+  $('spreadInput').addEventListener('input', () => { state.spread = num('spreadInput'); scheduleUpdate(); });
+  $('contrastInput').addEventListener('input', () => { state.contrast = num('contrastInput'); scheduleUpdate(); });
   $('lInput').addEventListener('input', () => {
     const l = num('lInput') / 100;
     const rel = relativeChroma(state.base);
     state.base = toGamut({ l, c: rel * maxChroma(l, state.base.h), h: state.base.h });
-    update();
+    scheduleUpdate();
   });
   $('cInput').addEventListener('input', () => {
     const rel = num('cInput') / 100;
     state.base = toGamut({ ...state.base, c: rel * maxChroma(state.base.l, state.base.h) });
-    update();
+    scheduleUpdate();
   });
 
   const hexInput = $<HTMLInputElement>('hexInput');
@@ -281,6 +313,9 @@ function init() {
   });
 
   $('addSwatches').addEventListener('click', addAllSwatches);
+
+  // Browser preview only: #expand opens every section for review screenshots.
+  if (typeof location !== 'undefined' && location.hash === '#expand') $('toggleVariations').click();
 
   update();
   setStatus(
