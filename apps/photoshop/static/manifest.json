@@ -22,5 +22,5 @@
   "icons": [
     { "width": 48, "height": 48, "path": "icons/plugin.png", "scale": [1, 2], "theme": ["all"], "species": ["pluginList"] }
   ],
-  "requiredPermissions": {}
+  "requiredPermissions": { "clipboard": "readAndWrite" }
 }

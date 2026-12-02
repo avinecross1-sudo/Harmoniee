@@ -1,10 +1,11 @@
-// Build-time generator for the wheel images. UXP's canvas is slow and not
-// reliable across Photoshop versions, so the hue ring and one L/C square per
-// 5 degrees of hue are rendered here as PNGs, in exact OKLCH.
+// Build-time generator for the wheel discs. UXP's canvas is slow and not
+// reliable across Photoshop versions, so one disc per lightness step is
+// rendered here as a PNG, in exact OKLCH: angle = hue, radius = chroma
+// relative to the hue's maximum at that lightness.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { lchToDisplayRgb, maxChroma } from '@harmoniee/color-core';
-import { CENTER, DENSITIES, HUE_STEP, RING_C, RING_L, R_IN, R_OUT, SQ, WHEEL, ringFile, squareFile } from '../src/geom';
+import { CENTER, DENSITIES, Density, L_STEPS, RADIUS, WHEEL, discFile } from '../src/geom';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -43,44 +44,28 @@ function png(w: number, h: number, rgba: Uint8Array): Buffer {
   ]);
 }
 
-export function generate(outDir: string) {
-  mkdirSync(`${outDir}/wheel`, { recursive: true });
-  for (const SCALE of DENSITIES) generateAt(outDir, SCALE);
-}
-
-function generateAt(outDir: string, SCALE: (typeof DENSITIES)[number]) {
-
-  // Hue ring with anti-aliased edges.
-  const W = WHEEL * SCALE;
-  const ring = new Uint8Array(W * W * 4);
+function disc(l: number, scale: Density): Buffer {
+  const W = WHEEL * scale;
+  const px = new Uint8Array(W * W * 4);
   for (let y = 0; y < W; y++) {
     for (let x = 0; x < W; x++) {
-      const dx = (x + 0.5) / SCALE - CENTER, dy = (y + 0.5) / SCALE - CENTER;
+      const dx = (x + 0.5) / scale - CENTER, dy = (y + 0.5) / scale - CENTER;
       const d = Math.hypot(dx, dy);
-      const cover = Math.max(0, Math.min(1, (R_OUT - d) * SCALE + 0.5)) * Math.max(0, Math.min(1, (d - R_IN) * SCALE + 0.5));
+      const cover = Math.max(0, Math.min(1, (RADIUS - d) * scale + 0.5)); // anti-aliased edge
       if (cover <= 0) continue;
       const h = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
-      const { r, g, b } = lchToDisplayRgb({ l: RING_L, c: RING_C * maxChroma(RING_L, h), h });
+      const rel = Math.min(1, d / RADIUS);
+      const { r, g, b } = lchToDisplayRgb({ l, c: rel * maxChroma(l, h), h });
       const i = (y * W + x) * 4;
-      ring[i] = r; ring[i + 1] = g; ring[i + 2] = b; ring[i + 3] = Math.round(cover * 255);
+      px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = Math.round(cover * 255);
     }
   }
-  writeFileSync(`${outDir}/${ringFile(SCALE)}`, png(W, W, ring));
+  return png(W, W, px);
+}
 
-  // L/C squares: x = relative chroma 0..1, y = lightness 1..0.
-  const S = SQ * SCALE;
-  for (let hue = 0; hue < 360; hue += HUE_STEP) {
-    const px = new Uint8Array(S * S * 4);
-    for (let y = 0; y < S; y++) {
-      const l = 1 - (y + 0.5) / S;
-      const max = maxChroma(l, hue);
-      for (let x = 0; x < S; x++) {
-        const rel = (x + 0.5) / S;
-        const { r, g, b } = lchToDisplayRgb({ l, c: rel * max, h: hue });
-        const i = (y * S + x) * 4;
-        px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255;
-      }
-    }
-    writeFileSync(`${outDir}/${squareFile(hue, SCALE)}`, png(S, S, px));
+export function generate(outDir: string) {
+  mkdirSync(`${outDir}/wheel`, { recursive: true });
+  for (const scale of DENSITIES) {
+    for (const l of L_STEPS) writeFileSync(`${outDir}/${discFile(l, scale)}`, disc(l, scale));
   }
 }

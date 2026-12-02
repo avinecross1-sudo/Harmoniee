@@ -58,13 +58,13 @@ const hintText = (r: Role) => `${r.label}${r.share ? ` ${shareText(r)}` : ''}: $
 
 // ---- Wheel ---------------------------------------------------------------------
 
-const wheel = new Wheel($('wheel'), {
-  onHue(h) {
-    const rel = relativeChroma(state.base);
+const wheel = new Wheel($('wheel'), $('lightBar'), {
+  onHueChroma(h, rel) {
     state.base = toGamut({ l: state.base.l, c: rel * maxChroma(state.base.l, h), h });
     scheduleUpdate();
   },
-  onLightChroma(l, rel) {
+  onLightness(l) {
+    const rel = relativeChroma(state.base);
     state.base = toGamut({ l, c: rel * maxChroma(l, state.base.h), h: state.base.h });
     scheduleUpdate();
   },
@@ -97,33 +97,40 @@ function renderControls() {
   $('contrastVal').textContent = String(state.contrast);
 }
 
-interface RoleRow { chip: HTMLElement; code: HTMLElement; value: HTMLElement; bar: HTMLElement; barValue: HTMLElement }
+interface RoleRow { chip: HTMLElement; value: HTMLElement; bar: HTMLElement; barValue: HTMLElement }
 const rows: RoleRow[] = [];
-let lastWarnings = '';
+/** What the hint line shows while the pointer is over a row or band; null = default. */
+let hovering: (() => string) | null = null;
 
-/** Builds rows and bar segments once; later renders only change colors and text. */
+/** Builds rows and bar segments once; later renders only change colors. */
 function renderRoles() {
   scheme.roles.forEach((role, i) => {
     let r = rows[i];
     if (!r) r = rows[i] = buildRoleRow(role, i);
     r.chip.style.backgroundColor = role.hex;
-    r.code.textContent = role.hex;
     r.value.style.backgroundColor = grayOf(role.lch.l);
     r.value.title = `Value ${Math.round(role.lch.l * 100)}`;
     r.bar.style.backgroundColor = role.hex;
     r.barValue.style.backgroundColor = grayOf(role.lch.l);
   });
+  renderHint();
+}
 
-  const key = scheme.warnings.join('|');
-  if (key === lastWarnings) return;
-  lastWarnings = key;
-  const warn = $('warnings');
-  warn.innerHTML = '';
-  for (const w of scheme.warnings) {
-    const d = document.createElement('div');
-    d.className = 'warning';
-    d.textContent = WARNING_TEXT[w];
-    warn.appendChild(d);
+/**
+ * One fixed-height hint line carries guidance, value warnings and hover
+ * details, so changing colors never pushes the layout up or down.
+ */
+function renderHint() {
+  const hint = $('hint');
+  if (hovering) {
+    hint.textContent = hovering();
+    hint.classList.remove('warn');
+  } else if (scheme.warnings.length) {
+    hint.textContent = WARNING_TEXT[scheme.warnings[0]];
+    hint.classList.add('warn');
+  } else {
+    hint.textContent = 'Cover about 60% with the dominant, 30% secondary, 10% accent.';
+    hint.classList.remove('warn');
   }
 }
 
@@ -134,43 +141,52 @@ function el(tag: string, className: string, text?: string): HTMLElement {
   return e;
 }
 
+function hover(target: HTMLElement, text: () => string) {
+  target.addEventListener('mouseenter', () => { hovering = text; renderHint(); });
+  target.addEventListener('mouseleave', () => { hovering = null; renderHint(); });
+}
+
 function buildRoleRow(role: Role, i: number): RoleRow {
   // Read the current role at event time, not the one from when the row was built.
   const current = () => scheme.roles[i];
-  const pick = () => pickColor(current().rgb, current().label);
-  const showHint = () => { $('hint').textContent = hintText(current()); };
-  const clearHint = () => { $('hint').textContent = defaultHint(); };
 
   const row = el('div', 'role');
   const chip = el('div', 'chip');
-  const code = el('div', 'code');
   const value = el('div', 'value');
   row.appendChild(chip);
   row.appendChild(el('div', 'name', role.label));
   row.appendChild(el('div', 'share', shareText(role)));
-  row.appendChild(code);
   row.appendChild(value);
   row.title = 'Set as brush color';
-  row.addEventListener('click', pick);
-  row.addEventListener('mouseenter', showHint);
-  row.addEventListener('mouseleave', clearHint);
+  row.addEventListener('click', () => pickColor(current().rgb, current().label));
+  hover(row, () => hintText(current()));
   $('roles').appendChild(row);
 
+  // Proportion bar band: hover shows the hex, click copies it.
   const bar = el('div', '');
   bar.style.flex = String(BAR_WIDTH[role.id]);
-  bar.title = `${role.label}: set as brush color`;
-  bar.addEventListener('click', pick);
-  bar.addEventListener('mouseenter', showHint);
-  bar.addEventListener('mouseleave', clearHint);
+  bar.addEventListener('click', () => copyHex(current().hex, current().label));
+  hover(bar, () => `${current().label}${current().share ? ` ${shareText(current())}` : ''}   ${current().hex}   Click to copy`);
   $('mixColor').appendChild(bar);
   const barValue = el('div', '');
   barValue.style.flex = String(BAR_WIDTH[role.id]);
   $('mixValue').appendChild(barValue);
 
-  return { chip, code, value, bar, barValue };
+  return { chip, value, bar, barValue };
 }
 
-const defaultHint = () => 'Cover about 60% with the dominant, 30% secondary, 10% accent.';
+async function copyHex(hex: string, label: string) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const clip: any = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+  try {
+    if (clip?.setContent) await clip.setContent({ 'text/plain': hex }); // UXP
+    else if (clip?.writeText) await clip.writeText(hex); // browser preview
+    else throw new Error('clipboard unavailable');
+    setStatus(`Copied ${label} ${hex}`);
+  } catch (e) {
+    setStatus(`Couldn't copy ${hex}: ${(e as Error).message}`);
+  }
+}
 
 let variationsOpen = false;
 
@@ -365,7 +381,6 @@ function init() {
   });
 
   onPress($('addSwatches'), addAllSwatches);
-  $('hint').textContent = defaultHint();
 
   // Browser preview only: #expand opens every section for review screenshots.
   if (typeof location !== 'undefined' && location.hash === '#expand') toggle.click();

@@ -1,130 +1,135 @@
-// The harmony wheel, built from pre-rendered images plus a few absolutely
-// positioned handle elements. No canvas: images draw instantly in UXP and an
-// update only moves handles and swaps the square image when the hue changes.
-import { LCH, lchToDisplayRgb, normHue, relativeChroma, rgbToHex } from '@harmoniee/color-core';
-import { CENTER, Density, R_IN, R_OUT, SQ, SQ0, WHEEL, ringFile, ringPoint, squareFile } from './geom';
+// The harmony wheel: a pre-rendered OKLCH disc (one image per lightness step)
+// with handle elements on top, plus a lightness bar. No canvas: images draw
+// instantly in UXP, and an update only moves handles, recolors a few bar
+// segments, and swaps the disc image when lightness crosses a step.
+import { LCH, lchToDisplayRgb, maxChroma, normHue, relativeChroma, rgbToHex } from '@harmoniee/color-core';
+import { CENTER, Density, RADIUS, WHEEL, discFile, discPoint } from './geom';
 
 export interface WheelCallbacks {
-  /** Hue picked on the ring. */
-  onHue(h: number): void;
-  /** Lightness and relative chroma picked in the square. */
-  onLightChroma(l: number, rel: number): void;
+  /** Hue and relative chroma picked on the disc. */
+  onHueChroma(h: number, rel: number): void;
+  /** Lightness picked on the bar. */
+  onLightness(l: number): void;
 }
 
 const hexOf = (c: LCH) => rgbToHex(lchToDisplayRgb(c));
 const MAX_HANDLES = 4;
+const BAR_SEGMENTS = 40;
+const BAR_L_MIN = 0.05, BAR_L_MAX = 0.97;
 const density: Density =
   typeof window !== 'undefined' && (window.devicePixelRatio || 1) >= 1.5 ? 2 : 1;
 
-export class Wheel {
-  private square: HTMLImageElement;
-  private handles: HTMLElement[] = [];
-  private marker: HTMLElement;
-  private squareSrc = '';
-  private drag: 'ring' | 'square' | null = null;
+type Move = (e: MouseEvent) => void;
 
-  constructor(private root: HTMLElement, private cb: WheelCallbacks) {
+/**
+ * Pointer + mouse dragging that works in UXP: UXP doesn't reliably deliver
+ * document-level mouse moves, so we listen on the element (with pointer capture
+ * where supported) and on the document.
+ */
+function draggable(el: HTMLElement, onStart: (e: MouseEvent) => boolean, onMove: Move) {
+  let active = false;
+  const start = (e: MouseEvent) => {
+    if (!onStart(e)) return;
+    active = true;
+    e.preventDefault();
+    const id = (e as PointerEvent).pointerId;
+    if (id !== undefined) {
+      try { el.setPointerCapture(id); } catch { /* not supported */ }
+    }
+    onMove(e);
+  };
+  const move = (e: MouseEvent) => { if (active) { e.preventDefault(); onMove(e); } };
+  const end = () => { active = false; };
+  const on = (t: EventTarget, type: string, fn: Move | (() => void)) => t.addEventListener(type, fn as EventListener);
+  on(el, 'pointerdown', start);
+  on(el, 'mousedown', start);
+  for (const t of [el, document]) {
+    on(t, 'pointermove', move);
+    on(t, 'mousemove', move);
+    on(t, 'pointerup', end);
+    on(t, 'mouseup', end);
+    on(t, 'pointercancel', end);
+  }
+}
+
+export class Wheel {
+  private disc: HTMLImageElement;
+  private handles: HTMLElement[] = [];
+  private discSrc = '';
+  private segments: HTMLElement[] = [];
+  private thumb: HTMLElement;
+
+  constructor(private root: HTMLElement, private bar: HTMLElement, private cb: WheelCallbacks) {
     root.style.width = `${WHEEL}px`;
     root.style.height = `${WHEEL}px`;
-
-    const ring = this.img(ringFile(density), 0, 0, WHEEL);
-    this.square = this.img('', SQ0, SQ0, SQ);
-    this.square.className = 'wheelSquare';
-    root.appendChild(ring);
-    root.appendChild(this.square);
-
-    for (let i = 0; i < MAX_HANDLES; i++) {
+    this.disc = document.createElement('img');
+    this.disc.width = WHEEL;
+    this.disc.height = WHEEL;
+    this.disc.setAttribute('draggable', 'false');
+    this.disc.addEventListener('dragstart', (e) => e.preventDefault());
+    root.appendChild(this.disc);
+    for (let i = MAX_HANDLES - 1; i >= 0; i--) {
+      // Partners first so the base handle sits on top.
       const h = document.createElement('div');
       h.className = i === 0 ? 'handle base' : 'handle';
       root.appendChild(h);
-      this.handles.push(h);
+      this.handles[i] = h;
     }
-    this.marker = document.createElement('div');
-    this.marker.className = 'handle marker';
-    root.appendChild(this.marker);
 
-    this.bind();
+    for (let i = 0; i < BAR_SEGMENTS; i++) {
+      const s = document.createElement('div');
+      bar.appendChild(s);
+      this.segments.push(s);
+    }
+    this.thumb = document.createElement('div');
+    this.thumb.className = 'barThumb';
+    bar.appendChild(this.thumb);
+
+    draggable(root, (e) => {
+      const [x, y] = this.local(root, e);
+      return Math.hypot(x - CENTER, y - CENTER) <= RADIUS + 8;
+    }, (e) => {
+      const [x, y] = this.local(root, e);
+      const h = normHue((Math.atan2(y - CENTER, x - CENTER) * 180) / Math.PI + 90);
+      const rel = Math.min(1, Math.hypot(x - CENTER, y - CENTER) / RADIUS);
+      this.cb.onHueChroma(h, rel);
+    });
+    draggable(bar, () => true, (e) => {
+      const [x] = this.local(bar, e);
+      const t = Math.min(1, Math.max(0, x / (bar.getBoundingClientRect().width || 1)));
+      this.cb.onLightness(BAR_L_MIN + t * (BAR_L_MAX - BAR_L_MIN));
+    });
   }
 
-  private img(src: string, x: number, y: number, size: number): HTMLImageElement {
-    const el = document.createElement('img');
-    if (src) el.src = src;
-    el.width = size;
-    el.height = size;
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    el.setAttribute('draggable', 'false');
-    el.addEventListener('dragstart', (e) => e.preventDefault());
-    return el;
+  private local(el: HTMLElement, e: MouseEvent): [number, number] {
+    const r = el.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
   }
 
   draw(base: LCH, harmony: LCH[]): void {
-    const src = squareFile(base.h, density);
-    if (src !== this.squareSrc) {
-      this.square.src = src;
-      this.squareSrc = src;
+    const src = discFile(base.l, density);
+    if (src !== this.discSrc) {
+      this.disc.src = src;
+      this.discSrc = src;
     }
     this.handles.forEach((el, i) => {
       const c = harmony[i];
       if (!c) { el.style.display = 'none'; return; }
-      const [x, y] = ringPoint(c.h);
+      const [x, y] = discPoint(c.h, relativeChroma(c));
       el.style.display = 'block';
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
       el.style.backgroundColor = hexOf(c);
     });
-    this.marker.style.left = `${SQ0 + relativeChroma(base) * SQ}px`;
-    this.marker.style.top = `${SQ0 + (1 - base.l) * SQ}px`;
-    this.marker.style.backgroundColor = hexOf(base);
-  }
 
-  private bind() {
-    const pos = (e: MouseEvent): [number, number] => {
-      const r = this.root.getBoundingClientRect();
-      return [e.clientX - r.left, e.clientY - r.top];
-    };
-    const apply = (x: number, y: number) => {
-      if (this.drag === 'ring') {
-        this.cb.onHue(normHue((Math.atan2(y - CENTER, x - CENTER) * 180) / Math.PI + 90));
-      } else if (this.drag === 'square') {
-        const rel = Math.min(1, Math.max(0, (x - SQ0) / SQ));
-        const l = Math.min(0.98, Math.max(0.02, 1 - (y - SQ0) / SQ));
-        this.cb.onLightChroma(l, rel);
-      }
-    };
-    // UXP doesn't reliably deliver document-level mouse moves during a drag,
-    // so listen with pointer events (captured to the wheel when supported)
-    // and mouse events, on the wheel and on the document.
-    const start = (e: MouseEvent) => {
-      const [x, y] = pos(e);
-      const d = Math.hypot(x - CENTER, y - CENTER);
-      if (d >= R_IN - 8 && d <= R_OUT + 6) this.drag = 'ring';
-      else if (x >= SQ0 - 4 && x <= SQ0 + SQ + 4 && y >= SQ0 - 4 && y <= SQ0 + SQ + 4) this.drag = 'square';
-      else return;
-      e.preventDefault();
-      const id = (e as PointerEvent).pointerId;
-      if (id !== undefined) {
-        try { this.root.setPointerCapture(id); } catch { /* not supported */ }
-      }
-      apply(x, y);
-    };
-    const move = (e: MouseEvent) => {
-      if (!this.drag) return;
-      e.preventDefault();
-      const [x, y] = pos(e);
-      apply(x, y);
-    };
-    const end = () => { this.drag = null; };
-    const listen = (t: EventTarget, type: string, fn: (e: MouseEvent) => void) =>
-      t.addEventListener(type, fn as EventListener);
-    listen(this.root, 'pointerdown', start);
-    listen(this.root, 'mousedown', start);
-    for (const t of [this.root, document]) {
-      listen(t, 'pointermove', move);
-      listen(t, 'mousemove', move);
-      listen(t, 'pointerup', end);
-      listen(t, 'mouseup', end);
-      listen(t, 'pointercancel', end);
-    }
+    // Lightness bar at the base's hue and relative chroma.
+    const rel = relativeChroma(base);
+    this.segments.forEach((s, i) => {
+      const l = BAR_L_MIN + ((i + 0.5) / BAR_SEGMENTS) * (BAR_L_MAX - BAR_L_MIN);
+      s.style.backgroundColor = hexOf({ l, c: rel * maxChroma(l, base.h), h: base.h });
+    });
+    const t = (base.l - BAR_L_MIN) / (BAR_L_MAX - BAR_L_MIN);
+    this.thumb.style.left = `${Math.min(100, Math.max(0, t * 100))}%`;
+    this.thumb.style.backgroundColor = hexOf(base);
   }
 }
