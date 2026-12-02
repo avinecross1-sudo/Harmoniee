@@ -1,6 +1,6 @@
 {
   "name": "@harmoniee/photoshop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,6 @@
     "watch": "node build.mjs --watch"
   },
   "dependencies": {
-    "@harmoniee/color-core": "0.1.0"
+    "@harmoniee/color-core": "0.2.0"
   }
 }

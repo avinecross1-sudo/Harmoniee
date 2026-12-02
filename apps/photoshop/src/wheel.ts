@@ -10,7 +10,12 @@ export interface WheelCallbacks {
   onHueChroma(h: number, rel: number): void;
   /** Lightness picked on the bar. */
   onLightness(l: number): void;
+  /** Partner handle `index` (1..) dragged to hue `h`: changes spread or turns the scheme. */
+  onPartner(index: number, h: number): void;
 }
+
+/** How close (CSS px) a press must be to a partner handle to grab it. */
+const GRAB = 10;
 
 const hexOf = (c: LCH) => rgbToHex(lchToDisplayRgb(c));
 const MAX_HANDLES = 4;
@@ -58,6 +63,10 @@ export class Wheel {
   private discSrc = '';
   private segments: HTMLElement[] = [];
   private thumb: HTMLElement;
+  /** Handle centers from the last draw, base first. */
+  private points: [number, number][] = [];
+  /** Partner handle being dragged, or 0 when dragging the base. */
+  private grabbed = 0;
 
   constructor(private root: HTMLElement, private bar: HTMLElement, private cb: WheelCallbacks) {
     root.style.width = `${WHEEL}px`;
@@ -87,12 +96,24 @@ export class Wheel {
     this.thumb.className = 'barThumb';
     bar.appendChild(this.thumb);
 
+    // Press on a partner handle to drag it (spread); anywhere else on the disc
+    // moves the base. The base handle wins when it overlaps a partner.
     draggable(root, (e) => {
       const [x, y] = this.local(root, e);
-      return Math.hypot(x - CENTER, y - CENTER) <= RADIUS + 8;
+      if (Math.hypot(x - CENTER, y - CENTER) > RADIUS + 8) return false;
+      this.grabbed = 0;
+      const dist = (i: number) => Math.hypot(x - this.points[i][0], y - this.points[i][1]);
+      let best = GRAB;
+      if (!this.points[0] || dist(0) > GRAB) {
+        for (let i = 1; i < this.points.length; i++) {
+          if (dist(i) < best) { best = dist(i); this.grabbed = i; }
+        }
+      }
+      return true;
     }, (e) => {
       const [x, y] = this.local(root, e);
       const h = normHue((Math.atan2(y - CENTER, x - CENTER) * 180) / Math.PI + 90);
+      if (this.grabbed) { this.cb.onPartner(this.grabbed, h); return; }
       const rel = Math.min(1, Math.hypot(x - CENTER, y - CENTER) / RADIUS);
       this.cb.onHueChroma(h, rel);
     });
@@ -114,10 +135,11 @@ export class Wheel {
       this.disc.src = src;
       this.discSrc = src;
     }
+    this.points = harmony.map((c) => discPoint(c.h, relativeChroma(c)));
     this.handles.forEach((el, i) => {
       const c = harmony[i];
       if (!c) { el.style.display = 'none'; return; }
-      const [x, y] = discPoint(c.h, relativeChroma(c));
+      const [x, y] = this.points[i];
       el.style.display = 'block';
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;

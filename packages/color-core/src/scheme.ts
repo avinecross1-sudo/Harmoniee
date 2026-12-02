@@ -1,4 +1,4 @@
-import { LCH, Lab, RGB, normHue, oklabToOklch, oklchToOklab, rgbToHex } from './convert';
+import { LCH, Lab, RGB, normHue, normalizeLch, oklabToOklch, oklchToOklab, rgbToHex } from './convert';
 import { lchToDisplayRgb, maxChroma, relativeChroma, toGamut } from './gamut';
 import { HarmonyRule, harmonyColors } from './harmony';
 
@@ -24,10 +24,26 @@ export interface SchemeOptions {
   contrast: number;
   /** Nudge the shadow hue toward blue. Default true. */
   coolShadow?: boolean;
+  /** Value preset: which lightness range the roles use. Default 'full'. */
+  valueKey?: ValueKey;
 }
+
+/**
+ * Value presets. 'full' uses the whole usable range; 'high' keeps every role
+ * light (L 0.6 to 0.95) and 'low' keeps every role dark (L 0.15 to 0.5).
+ * Hues stay the same; only lightness moves.
+ */
+export type ValueKey = 'full' | 'high' | 'low';
+
+export const VALUE_KEYS: { id: ValueKey; label: string; range: [number, number] }[] = [
+  { id: 'full', label: 'Full range', range: [0.15, 0.97] },
+  { id: 'high', label: 'High key', range: [0.6, 0.95] },
+  { id: 'low', label: 'Low key', range: [0.15, 0.5] },
+];
 
 export interface Scheme {
   rule: HarmonyRule;
+  valueKey: ValueKey;
   /** Raw harmony hues at base lightness (what the wheel draws). */
   harmony: LCH[];
   roles: Role[];
@@ -36,14 +52,15 @@ export interface Scheme {
 
 export type ValueWarning = 'accent-low-contrast' | 'flat-values';
 
-const L_MIN = 0.15, L_MAX = 0.97;
 const SHADOW_L = 0.22, SHADOW_CHROMA = 0.4, SHADOW_HUE = 265, SHADOW_SHIFT = 15;
 
 /** Lightness change for a contrast slider value: 100 gives +/-0.6. */
 export const contrastToDeltaL = (contrast: number): number =>
-  (Math.min(100, Math.max(0, contrast)) * 0.006);
+  (Math.min(100, Math.max(0, Number.isFinite(contrast) ? contrast : 0)) * 0.006);
 
-const clampL = (l: number) => Math.min(L_MAX, Math.max(L_MIN, l));
+/** Spread is an angle between 0 and 180 degrees; anything else is clamped. */
+export const clampSpread = (spread: number): number =>
+  Math.min(180, Math.max(0, Number.isFinite(spread) ? spread : 0));
 
 /** Re-light a color, keeping its relative chroma (scaled by k). */
 function relight(c: LCH, l: number, k = 1): LCH {
@@ -78,10 +95,18 @@ export const ROLE_META: Record<RoleId, { label: string; share: number | null; hi
 
 /** Builds the five role colors for a base color, harmony rule and contrast. */
 export function buildScheme(opts: SchemeOptions): Scheme {
-  const { rule, spread, contrast } = opts;
-  const base = toGamut(opts.base);
+  const { rule } = opts;
+  const spread = clampSpread(opts.spread);
+  const valueKey = opts.valueKey ?? 'full';
+  const [L_MIN, L_MAX] = (VALUE_KEYS.find((k) => k.id === valueKey) ?? VALUE_KEYS[0]).range;
+  const clampL = (l: number) => Math.min(L_MAX, Math.max(L_MIN, l));
+
+  // The base is the dominant. A value preset moves it into its range, keeping hue
+  // and relative chroma; with 'full' it is used as is.
+  const picked = toGamut(normalizeLch(opts.base));
+  const base = valueKey === 'full' || picked.l === clampL(picked.l) ? picked : relight(picked, clampL(picked.l));
   const harmony = harmonyColors(base, rule, spread);
-  const dL = contrastToDeltaL(contrast);
+  const dL = contrastToDeltaL(opts.contrast);
 
   // Accent moves toward whichever end has more room; secondary goes the other way.
   const accentDir = L_MAX - base.l >= base.l - L_MIN ? 1 : -1;
@@ -115,7 +140,10 @@ export function buildScheme(opts: SchemeOptions): Scheme {
   const shift = coolShadow
     ? Math.sign(hueDelta(base.h, SHADOW_HUE)) * Math.min(SHADOW_SHIFT, Math.abs(hueDelta(base.h, SHADOW_HUE)))
     : 0;
-  const shadow = toGamut({ l: SHADOW_L, c: base.c * SHADOW_CHROMA, h: normHue(base.h + shift) });
+  // The shadow is the darkest role: near L 0.22, or the bottom of a high-key range.
+  // A base darker than that pulls the shadow down with it, so the shadow stays darkest.
+  const shadowL = Math.min(Math.max(SHADOW_L, L_MIN), dominant.l, secondary.l, accent.l, nuance.l);
+  const shadow = toGamut({ l: shadowL, c: base.c * SHADOW_CHROMA, h: normHue(base.h + shift) });
 
   const roles: Role[] = [
     makeRole('dominant', dominant),
@@ -124,7 +152,7 @@ export function buildScheme(opts: SchemeOptions): Scheme {
     makeRole('nuance', nuance),
     makeRole('shadow', shadow),
   ];
-  return { rule, harmony, roles, warnings: valueWarnings(roles) };
+  return { rule, valueKey, harmony, roles, warnings: valueWarnings(roles) };
 }
 
 /** Flags value structures that will read poorly in grayscale. */
