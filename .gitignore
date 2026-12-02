@@ -2,3 +2,4 @@ node_modules/
 dist/
 *.ccx
 .DS_Store
+.cache/
