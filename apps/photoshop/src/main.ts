@@ -1,10 +1,11 @@
 import {
-  HarmonyRule, LCH, PALETTE_FORMATS, PaletteFormat, PanelState, RGB, RULES, Role, Scheme, WARNING_TEXT,
-  lchToDisplayRgb, paletteText, parseColor,
+  HarmonyRule, LCH, PALETTE_FORMATS, PaletteFormat, PanelState, RGB, RULES, Role, Scheme, VALUE_KEYS,
+  ValueKey, WARNING_ROLES, WARNING_TEXT, contrastToClear, lchToDisplayRgb, paletteText, parseColor,
   rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
-  withHueChroma, withLightness, withPartnerDrag, withRule,
+  withHueChroma, withLightness, withPartnerDrag, withRule, withValueKey,
 } from '@harmoniee/color-core';
 import { addSwatches, getForeground, inPhotoshop, onForegroundChange, setForeground } from './ps';
+import { initTheme } from './theme';
 import { Wheel } from './wheel';
 
 const STORE_KEY = 'harmoniee.state.v1';
@@ -79,6 +80,8 @@ function renderControls() {
   $<HTMLSelectElement>('ruleSelect').value = state.rule;
   $<HTMLInputElement>('contrastInput').value = String(state.contrast);
   $('contrastVal').textContent = String(state.contrast);
+  const chips = $('valueKeys').children;
+  VALUE_KEYS.forEach((k, i) => chips[i]?.classList.toggle('on', k.id === state.valueKey));
 }
 
 interface Band { bar: HTMLElement; barValue: HTMLElement }
@@ -93,6 +96,10 @@ function renderRoles() {
     b.bar.style.backgroundColor = role.hex;
     b.barValue.style.backgroundColor = grayOf(role.lch.l);
   });
+  // Mark the roles a value warning is about; flat values mark the whole strip.
+  const flagged = new Set(scheme.warnings.flatMap((w) => WARNING_ROLES[w]));
+  scheme.roles.forEach((role, i) => bands[i].barValue.classList.toggle('warn', flagged.has(role.id)));
+  $('mixValue').classList.toggle('warnAll', scheme.warnings.includes('flat-values'));
   renderHint();
 }
 
@@ -102,6 +109,9 @@ function renderRoles() {
  */
 function renderHint() {
   const hint = $('hint');
+  // "Fix" shows only with a warning that more tone contrast can clear.
+  const fixable = !hovering && scheme.warnings.length > 0 && contrastToClear(state) !== null;
+  $('fixWarning').classList.toggle('hidden', !fixable);
   if (hovering) {
     hint.textContent = hovering();
     hint.classList.remove('warn');
@@ -359,6 +369,7 @@ function followCheckbox(): { checked: boolean; addEventListener: HTMLElement['ad
 }
 
 function init() {
+  initTheme();
   const select = $<HTMLSelectElement>('ruleSelect');
   for (const r of RULES) {
     const opt = document.createElement('option');
@@ -374,6 +385,25 @@ function init() {
   // UXP range inputs report fractional values; keep the model in whole steps.
   const num = (id: string) => Math.round(Number($<HTMLInputElement>(id).value));
   $('contrastInput').addEventListener('input', () => { state = withContrast(state, num('contrastInput')); scheduleUpdate(); });
+
+  const keys = $('valueKeys');
+  for (const k of VALUE_KEYS) {
+    const chip = el('div', '', k.label);
+    onPress(chip, () => {
+      state = withValueKey(state, k.id as ValueKey);
+      scheduleUpdate();
+      setStatus(k.id === 'full' ? '' : `${k.label}: every role stays between L ${k.range[0]} and ${k.range[1]}`);
+    });
+    keys.appendChild(chip);
+  }
+
+  onPress($('fixWarning'), () => {
+    const c = contrastToClear(state);
+    if (c === null) return;
+    state = withContrast(state, c);
+    scheduleUpdate();
+    setStatus(`Tone contrast raised to ${c}`);
+  });
 
   // Color field: shows the hex; click to type a color in any format
   // (Hex, rgb(), hsl(), oklch()); Enter or leaving the field applies it.
@@ -431,6 +461,8 @@ function init() {
 
   // Browser preview only: #expand opens every section for review screenshots.
   if (typeof location !== 'undefined' && location.hash === '#expand') toggle.click();
+  // Browser preview only: #light previews the light Photoshop theme.
+  if (typeof location !== 'undefined' && location.hash.includes('light')) document.documentElement.classList.add('light');
   // Browser preview only: #ai opens the AI recolor box.
   if (typeof location !== 'undefined' && location.hash.startsWith('#ai')) setAiOpen(true);
 

@@ -11,6 +11,9 @@ html, body {
   --raised: rgba(255, 255, 255, 0.06);
   --line: rgba(255, 255, 255, 0.16);
   --accent: #c2b15b;
+  --hover-field: rgba(0, 0, 0, 0.32);
+  --hover-line: rgba(255, 255, 255, 0.32);
+  --warn: #f0b45a;
   color: var(--text);
   background-color: var(--bg);
   font-size: 11px;
@@ -36,7 +39,7 @@ html, body {
   display: flex; flex-direction: row; align-items: center; padding: 0 8px; cursor: text;
   font-size: 13px; font-weight: 600; letter-spacing: 0.4px;
 }
-.hexField:hover { background-color: rgba(0, 0, 0, 0.32); }
+.hexField:hover { background-color: var(--hover-field); }
 .hexInput {
   width: 80px; font-size: 13px; font-weight: 600; color: var(--text);
   background-color: transparent; border: none; padding: 0; margin: 0;
@@ -50,7 +53,7 @@ html, body {
   border: 1px solid var(--line); background-color: var(--field); color: var(--text);
   border-radius: 14px; cursor: pointer;
 }
-.btn:hover { border-color: rgba(255, 255, 255, 0.32); }
+.btn:hover { border-color: var(--hover-line); }
 .btn:focus { border-color: var(--accent); }
 .pill { height: 26px; padding: 0 14px; font-size: 11px; font-weight: 600; flex-shrink: 0; }
 .primary {
@@ -96,8 +99,26 @@ html, body {
 .mixValue { display: flex; flex-direction: row; height: 6px; margin-top: 3px; }
 .mixColor div, .mixValue div { height: 100%; margin-right: -1px; }
 .mixColor div { cursor: pointer; }
-.hint { font-size: 10px; line-height: 13px; height: 26px; overflow: hidden; margin: 5px 0 2px; }
-.hint.warn { opacity: 1; color: #f0b45a; }
+.hintRow { display: flex; flex-direction: row; align-items: flex-start; margin: 5px 0 2px; }
+.hint { flex: 1; font-size: 10px; line-height: 13px; height: 26px; overflow: hidden; }
+.hint.warn { opacity: 1; color: var(--warn); }
+.fix {
+  height: 18px; padding: 0 9px; margin-left: 6px; border-radius: 9px; flex-shrink: 0;
+  display: flex; flex-direction: row; align-items: center; cursor: pointer;
+  font-size: 10px; font-weight: 600; color: var(--warn); border: 1px solid var(--warn);
+}
+.fix:hover { background-color: var(--field); }
+.fix.hidden { display: none; }
+
+/* Value warnings on the value strip: the roles a warning is about get a
+   warning-colored underline; flat values underline the whole strip. */
+.mixValue { border-bottom: 2px solid transparent; padding-bottom: 1px; }
+.mixValue.warnAll { border-bottom-color: var(--warn); }
+.mixValue div.warn { border-bottom: 2px solid var(--warn); margin-bottom: -3px; }
+
+/* Value key row */
+.keyRow { display: flex; flex-direction: row; align-items: center; margin-top: 6px; }
+.keyRow .lbl { width: 54px; flex-shrink: 0; opacity: 0.72; }
 
 .warning {
   margin-top: 6px; padding: 5px 7px; font-size: 10px; line-height: 14px;
@@ -159,3 +180,34 @@ html, body {
 .mixValue { --r: 3px; }
 .lightBar { --r: 7px; }
 .strip { --r: 4px; }
+
+/*
+  Light Photoshop themes (Settings > Interface > Color Theme, the two lighter
+  options). Host surfaces and text already follow the theme; these are the
+  panel's own tints. The same overrides come from the media query (applied at
+  load) and the .light class on <html> (set from document.theme, follows live changes).
+  The .dark class wins over a stale media query match after a live switch.
+*/
+html.light, html.light body {
+  --field: rgba(0, 0, 0, 0.08);
+  --raised: rgba(0, 0, 0, 0.04);
+  --line: rgba(0, 0, 0, 0.2);
+  --hover-field: rgba(0, 0, 0, 0.14);
+  --hover-line: rgba(0, 0, 0, 0.4);
+  --warn: #9a5a00;
+  --text: var(--uxp-host-text-color, #222222);
+  --bg: var(--uxp-host-background-color, #e8e8e8);
+}
+@media (prefers-color-scheme: light), (prefers-color-scheme: lightest) {
+  html:not(.dark), html:not(.dark) body {
+    --field: rgba(0, 0, 0, 0.08);
+    --raised: rgba(0, 0, 0, 0.04);
+    --line: rgba(0, 0, 0, 0.2);
+    --hover-field: rgba(0, 0, 0, 0.14);
+    --hover-line: rgba(0, 0, 0, 0.4);
+    --warn: #9a5a00;
+  }
+}
+/* Handles and the selected variation keep a dark outline on light themes, so
+   they don't vanish on pale disc areas. */
+html.light .handle, html.light .lightBar .barThumb { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }

@@ -119,3 +119,16 @@ export function withPartnerDrag(s: PanelState, index: number, h: number): PanelS
 export function schemeFor(s: PanelState): Scheme {
   return buildScheme({ base: s.base, rule: s.rule, spread: s.spread, contrast: s.contrast, valueKey: s.valueKey });
 }
+
+/**
+ * The smallest tone contrast at or above the current one whose scheme has no
+ * value warnings, or null when even 100 can't clear them (for example a
+ * narrow value key with a base at the edge of its range). Used by the panel's
+ * "Fix" action, so it never lowers contrast the artist already chose.
+ */
+export function contrastToClear(s: PanelState): number | null {
+  for (let c = s.contrast; c <= 100; c++) {
+    if (schemeFor({ ...s, contrast: c }).warnings.length === 0) return c;
+  }
+  return null;
+}

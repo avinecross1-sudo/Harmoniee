@@ -44,13 +44,21 @@
     <input id="contrastInput" type="range" min="0" max="100" step="1" value="28" />
     <span id="contrastVal" class="val"></span>
   </div>
+  <!-- Value key: which lightness range the whole scheme uses -->
+  <div class="field keyRow" title="Value key: Full range uses lights and darks, High key keeps every role light, Low key keeps every role dark">
+    <span class="lbl">Value</span>
+    <div id="valueKeys" class="seg"></div>
+  </div>
 
   <!-- The scheme in proportion: color on top, value (grayscale) underneath -->
   <div class="mix">
     <div id="mixColor" class="mixColor"></div>
     <div id="mixValue" class="mixValue"></div>
   </div>
-  <div id="hint" class="hint"></div>
+  <div class="hintRow">
+    <div id="hint" class="hint"></div>
+    <div id="fixWarning" class="fix hidden" role="button" tabindex="0" title="Raise tone contrast just enough to clear the warning">Fix</div>
+  </div>
 
 
   <!-- Variations -->

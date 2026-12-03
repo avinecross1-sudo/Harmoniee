@@ -165,6 +165,15 @@ export function valueWarnings(roles: Role[]): ValueWarning[] {
   return out;
 }
 
+/**
+ * Which roles a warning is about, so the panel can mark them on the value
+ * strip. Flat values are about the whole scheme, so they name no single role.
+ */
+export const WARNING_ROLES: Record<ValueWarning, RoleId[]> = {
+  'accent-low-contrast': ['dominant', 'accent'],
+  'flat-values': [],
+};
+
 export const WARNING_TEXT: Record<ValueWarning, string> = {
   'accent-low-contrast': 'Accent is close in value to the dominant, so the focal point may not pop. Raise tone contrast.',
   'flat-values': 'All roles sit in a narrow value range; the image may read flat in grayscale.',
