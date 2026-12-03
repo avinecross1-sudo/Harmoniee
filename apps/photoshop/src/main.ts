@@ -1,15 +1,20 @@
 import {
+  CARD_STYLES, CardStyle, encodeAco, paletteCard, printShift, safeFileName, swatchGroupName, swatchList,
   HarmonyRule, LCH, PALETTE_FORMATS, PaletteFormat, PanelState, RGB, RULES, Role, Scheme, VALUE_KEYS,
   ValueKey, WARNING_ROLES, WARNING_TEXT, contrastToClear, lchToDisplayRgb, paletteText, parseColor,
   rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
   withHueChroma, withLightness, withPartnerDrag, withRule, withValueKey,
 } from '@harmoniee/color-core';
-import { addSwatches, getForeground, inPhotoshop, onForegroundChange, setForeground } from './ps';
+import {
+  activeDoc, addSwatchGroup, cmykRoundTrip, drawPaletteCard, getForeground, inPhotoshop, onDocumentChange,
+  onForegroundChange, setForeground,
+} from './ps';
 import { initTheme } from './theme';
 import { Wheel } from './wheel';
 
 const STORE_KEY = 'harmoniee.state.v1';
 const AI_FORMAT_KEY = 'harmoniee.aiFormat';
+const CARD_STYLE_KEY = 'harmoniee.cardStyle';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let state: PanelState = loadState();
@@ -84,7 +89,7 @@ function renderControls() {
   VALUE_KEYS.forEach((k, i) => chips[i]?.classList.toggle('on', k.id === state.valueKey));
 }
 
-interface Band { bar: HTMLElement; barValue: HTMLElement }
+interface Band { bar: HTMLElement; barValue: HTMLElement; mark: HTMLElement }
 const bands: Band[] = [];
 /** What the hint line shows while the pointer is over a band; null = default. */
 let hovering: (() => string) | null = null;
@@ -100,6 +105,7 @@ function renderRoles() {
   const flagged = new Set(scheme.warnings.flatMap((w) => WARNING_ROLES[w]));
   scheme.roles.forEach((role, i) => bands[i].barValue.classList.toggle('warn', flagged.has(role.id)));
   $('mixValue').classList.toggle('warnAll', scheme.warnings.includes('flat-values'));
+  renderPrintMarks();
   renderHint();
 }
 
@@ -118,6 +124,10 @@ function renderHint() {
   } else if (scheme.warnings.length) {
     hint.textContent = WARNING_TEXT[scheme.warnings[0]];
     hint.classList.add('warn');
+  } else if (printShifts.some(Boolean)) {
+    const n = printShifts.filter(Boolean).length;
+    hint.textContent = `${n === 1 ? '1 role' : `${n} roles`} will print duller in this CMYK document (dotted). Hover for details.`;
+    hint.classList.remove('warn');
   } else {
     hint.textContent = 'Cover about 60% with the dominant, 30% secondary, 10% accent.';
     hint.classList.remove('warn');
@@ -154,8 +164,12 @@ function buildBand(role: Role, i: number, count: number): Band {
   });
   hover(bar, () => {
     const r = current();
-    return `${r.label}${r.share ? ` ${shareText(r)}` : ''}  ${r.hex}. ${r.hint}. Click to use as brush and copy.`;
+    const print = printShifts[i] ? ` Prints as ${printShifts[i]} in CMYK.` : '';
+    return `${r.label}${r.share ? ` ${shareText(r)}` : ''}  ${r.hex}. ${r.hint}.${print} Click to use as brush and copy.`;
   });
+  const mark = el('span', 'printMark hidden');
+  mark.title = 'Shifts in CMYK print';
+  bar.appendChild(mark);
   $('mixColor').appendChild(bar);
 
   const barValue = el('div', ends.trim());
@@ -163,7 +177,7 @@ function buildBand(role: Role, i: number, count: number): Band {
   barValue.title = 'Value (grayscale) of each role';
   $('mixValue').appendChild(barValue);
 
-  return { bar, barValue };
+  return { bar, barValue, mark };
 }
 
 /** Copies text to the clipboard (UXP or browser). Throws if neither works. */
@@ -182,6 +196,41 @@ async function copyHex(hex: string, label: string) {
   } catch (e) {
     setStatus(`Couldn't copy ${hex}: ${(e as Error).message}`);
   }
+}
+
+// ---- CMYK print check ----------------------------------------------------------------
+
+/** For each role: the hex it prints as when it shifts in the active CMYK document, else null. */
+let printShifts: (string | null)[] = [];
+let printTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePrintCheck() {
+  if (!inPhotoshop) return;
+  if (printTimer) clearTimeout(printTimer);
+  printTimer = setTimeout(runPrintCheck, 250);
+}
+
+function runPrintCheck() {
+  const doc = activeDoc();
+  let next: (string | null)[] = [];
+  if (doc?.mode === 'cmyk') {
+    const back = cmykRoundTrip(scheme.roles.map((r) => r.rgb));
+    next = scheme.roles.map((r, i) => {
+      const b = back[i];
+      return b && printShift(r.rgb, b).shifts ? rgbToHex(b) : null;
+    });
+  }
+  if (next.join() === printShifts.join()) return;
+  printShifts = next;
+  renderPrintMarks();
+  renderHint();
+}
+
+function renderPrintMarks() {
+  bands.forEach((b, i) => {
+    b.mark.classList.toggle('hidden', !printShifts[i]);
+    b.mark.classList.toggle('dark', (scheme.roles[i]?.lch.l ?? 0) > 0.62);
+  });
 }
 
 // ---- AI recolor palette --------------------------------------------------------------
@@ -282,6 +331,7 @@ function update() {
   renderVariations();
   renderAi();
   scheduleSave();
+  schedulePrintCheck();
 }
 
 // Sliders and wheel drags fire many events per frame; coalesce them into one
@@ -328,16 +378,58 @@ function baseFromForeground(announce: boolean) {
 
 async function addAllSwatches() {
   if (!inPhotoshop) { setStatus('Open in Photoshop to add swatches'); return; }
-  const rule = RULES.find((r) => r.id === state.rule)!.label;
-  const list = scheme.roles.map((r) => ({
-    name: `Harmoniee ${rule}: ${r.label}${r.share ? ` ${shareText(r)}` : ''} ${r.hex}`,
-    rgb: r.rgb,
-  }));
+  const group = swatchGroupName(scheme);
+  const list = swatchList(scheme);
   try {
-    await addSwatches(list);
-    setStatus(`Added ${list.length} swatches`);
+    const how = await addSwatchGroup(safeFileName(group), encodeAco(list), group, list);
+    setStatus(how === 'group' ? `Added swatch group "${group}"` : `Added ${list.length} swatches named "${group}: ..."`);
   } catch (e) {
     setStatus(`Couldn't add swatches: ${(e as Error).message}`);
+  }
+}
+
+let cardStyle: CardStyle = loadCardStyle();
+
+function loadCardStyle(): CardStyle {
+  try {
+    const v = localStorage.getItem(CARD_STYLE_KEY);
+    if (CARD_STYLES.some((c) => c.id === v)) return v as CardStyle;
+  } catch { /* storage unavailable */ }
+  return 'strip';
+}
+
+function renderCardStyles() {
+  const chips = $('cardStyles').children;
+  CARD_STYLES.forEach((c, i) => chips[i]?.classList.toggle('on', c.id === cardStyle));
+}
+
+/** Why the card can't be drawn in the active document, or null when it can. */
+function cardBlocker(): string | null {
+  if (!inPhotoshop) return 'Open in Photoshop to draw the palette card';
+  const doc = activeDoc();
+  if (!doc) return 'Open or create a document to draw the palette card';
+  if (doc.mode === 'other') return 'This color mode has no room for a card. Switch to RGB, CMYK or Grayscale (Image > Mode) and try again';
+  return null;
+}
+
+let drawing = false;
+async function drawCard() {
+  const blocked = cardBlocker();
+  if (blocked) { setStatus(blocked); return; }
+  if (drawing) return;
+  drawing = true;
+  const doc = activeDoc()!;
+  const card = paletteCard(scheme, cardStyle, doc.width, doc.height);
+  setStatus('Drawing the palette card...');
+  try {
+    const { labels } = await drawPaletteCard(card);
+    const gray = doc.mode === 'gray' ? ' The document is Grayscale, so the card shows values only.' : '';
+    const noText = labels < card.labels.length ? ` ${card.labels.length - labels} labels couldn't be added.` : '';
+    setStatus(`Palette card added as "Harmoniee palette". Undo removes it in one step.${gray}${noText}`);
+  } catch (e) {
+    setStatus(`Couldn't draw the palette card: ${(e as Error).message}`);
+  } finally {
+    drawing = false;
   }
 }
 
@@ -457,6 +549,19 @@ function init() {
   });
 
   onPress($('addSwatches'), addAllSwatches);
+  for (const c of CARD_STYLES) {
+    const chip = el('div', '', c.label);
+    chip.title = c.hint;
+    onPress(chip, () => {
+      cardStyle = c.id;
+      try { localStorage.setItem(CARD_STYLE_KEY, c.id); } catch { /* storage unavailable */ }
+      renderCardStyles();
+    });
+    $('cardStyles').appendChild(chip);
+  }
+  renderCardStyles();
+  onPress($('drawCard'), drawCard);
+  onDocumentChange(schedulePrintCheck);
   initAi();
 
   // Browser preview only: #expand opens every section for review screenshots.
