@@ -119,6 +119,17 @@ html, body {
 /* Value key row */
 .keyRow { display: flex; flex-direction: row; align-items: center; margin-top: 6px; }
 .keyRow .lbl { width: 54px; flex-shrink: 0; opacity: 0.72; }
+.cardRow { margin-top: 10px; }
+.cardRow .pill { height: 22px; padding: 0 12px; }
+
+/* CMYK print mark: a small dot in the corner of a role that prints duller */
+.mixColor div { position: relative; }
+.printMark {
+  position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 3px;
+  border: 1px solid #ffffff; background-color: rgba(0, 0, 0, 0.35);
+}
+.printMark.dark { border-color: #1a1a1a; background-color: rgba(255, 255, 255, 0.4); }
+.printMark.hidden { display: none; }
 
 .warning {
   margin-top: 6px; padding: 5px 7px; font-size: 10px; line-height: 14px;

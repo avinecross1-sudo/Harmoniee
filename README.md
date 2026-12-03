@@ -4,9 +4,9 @@ A free color harmony helper for artists. Pick one base color, choose a harmony r
 
 Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan").
 
-## Status: M2 panel UI (v0.5.0)
+## Status: M3 Photoshop actions (v0.6.0)
 
-- `packages/color-core` (0.4.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
+- `packages/color-core` (0.5.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
   - OKLCH / OKLab / sRGB / HSL conversions; gamut mapping that lowers chroma at fixed L and h
   - 8 harmony rules (including Accented analogous: base, ±spread and the complement) with relative chroma, five-role scheme with tone contrast and value warnings
   - Value presets: Full range, High key (L 0.6 to 0.95), Low key (L 0.15 to 0.5)
@@ -15,8 +15,9 @@ Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan"
   - Panel state rules (`sanitizeState`, `withRule`, `withHueChroma`, `withLightness`, `schemeFor`, ...)
   - `colorName` / `paletteText`: plain color names ("light ochre", "dark olive") and the scheme as a recolor prompt, hex list or JSON for AI recolor tools
   - Value warnings name the roles they are about (`WARNING_ROLES`); `contrastToClear` finds the smallest tone contrast that clears them
-  - 112 tests: unit tests plus fast-check property tests over random colors and garbage input
-- `apps/photoshop` (0.5.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, value key (Full range, High key, Low key), value warnings marked on the value strip with a one-click **Fix**, light and dark theme that follows Photoshop's interface brightness, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
+  - Photoshop outputs: `swatchGroupName` / `swatchList`, `encodeAco` / `decodeAco` (.aco swatch files), `paletteCard` (layout for the strip, grid and 60/30/10 cards) and `printShift` (CMYK print check)
+  - 131 tests: unit tests plus fast-check property tests over random colors and garbage input
+- `apps/photoshop` (0.6.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, value key (Full range, High key, Low key), value warnings marked on the value strip with a one-click **Fix**, light and dark theme that follows Photoshop's interface brightness, role bar with value strip, variations, click a role to set the brush color, **Add swatch group** (the five roles as one named group in the Swatches panel), **palette card** (Strip, Grid or 60/30/10 card drawn on a new "Harmoniee palette" layer group, one undo step), CMYK print marks on roles that will print duller, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
 - `apps/desktop` (standalone app) comes in M6.
 
 ## Load the plugin in Photoshop
@@ -39,6 +40,16 @@ npm run typecheck
 npm run build     # writes apps/photoshop/dist
 npm run watch     # rebuild on change; use "Reload" in UXP Developer Tool
 ```
+
+## M3 checklist (try in Photoshop)
+
+- [ ] **Add swatch group**: the Swatches panel gets one group named like "Harmoniee · Split complementary · light ochre" with five swatches (status says "Added swatch group"). If it says "Added 5 swatches named ...", the group import failed and loose swatches were added instead
+- [ ] **Card > Draw** in an RGB 8-bit document: a "Harmoniee palette" group appears top-left with the swatches and readable labels; one Ctrl/Cmd+Z removes all of it. Try all three styles
+- [ ] Same in a 300 ppi document: label text is about the same size relative to the card as at 72 ppi
+- [ ] Draw in RGB 16-bit, CMYK and Grayscale documents: no errors (Grayscale shows values only)
+- [ ] With no document open, Draw says to open a document; in an Indexed Color document it says to switch modes
+- [ ] In a CMYK document, a very saturated base (try #00FF00) puts a small dot on roles that will print duller, and hovering one shows the printed hex. The dots go away when you switch to an RGB document
+- [ ] Light theme (still untested from M2): Settings > Interface > Color Theme, light options; the Card row, chips and Draw button stay readable
 
 ## M2 checklist (try in Photoshop)
 
