@@ -57,7 +57,23 @@
   <div id="toggleVariations" class="disclosure" role="button" tabindex="0"></div>
   <div id="variations" class="hidden"></div>
 
-  <div id="addSwatches" class="btn primary" role="button" tabindex="0">Add 5 swatches</div>
+  <div class="actions">
+    <div id="addSwatches" class="btn primary" role="button" tabindex="0">Add 5 swatches</div>
+    <div id="extractPalette" class="btn primary" role="button" tabindex="0" title="Copy the scheme as a prompt or color list for AI recolor tools">Extract for AI</div>
+  </div>
+
+  <!-- AI recolor: the scheme as text for Generative Recolor, Generative Fill, Firefly -->
+  <div id="aiBox" class="aiBox hidden">
+    <div class="aiHead">
+      <div id="aiFormats" class="seg"></div>
+      <div id="aiClose" class="aiClose" role="button" tabindex="0" title="Hide">✕</div>
+    </div>
+    <div id="aiText" class="aiText"></div>
+    <div class="aiFoot">
+      <div id="aiCopy" class="btn pill" role="button" tabindex="0">Copy</div>
+      <div id="aiHint" class="aiHint"></div>
+    </div>
+  </div>
   <div id="status" class="status"></div>
 
 </div>

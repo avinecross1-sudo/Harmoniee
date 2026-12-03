@@ -4,17 +4,18 @@ A free color harmony helper for artists. Pick one base color, choose a harmony r
 
 Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan").
 
-## Status: M1 color core (v0.3.0)
+## Status: M1 color core + AI palette export (v0.4.0)
 
-- `packages/color-core` (0.2.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
+- `packages/color-core` (0.3.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
   - OKLCH / OKLab / sRGB / HSL conversions; gamut mapping that lowers chroma at fixed L and h
   - 8 harmony rules (including Accented analogous: base, ±spread and the complement) with relative chroma, five-role scheme with tone contrast and value warnings
   - Value presets: Full range, High key (L 0.6 to 0.95), Low key (L 0.15 to 0.5)
   - Tints, shades, tones and the 50 to 950 scale
   - `parseColor` / `formatColor`: reads and writes Hex, `rgb()`, `hsl()`, `oklch()` and readout text like `OKLCH 0.76 0.11 98°`
   - Panel state rules (`sanitizeState`, `withRule`, `withHueChroma`, `withLightness`, `schemeFor`, ...)
-  - 88 tests: unit tests plus fast-check property tests over random colors and garbage input
-- `apps/photoshop` (0.3.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, follow brush color changes. The color field accepts any of the formats above.
+  - `colorName` / `paletteText`: plain color names ("light ochre", "dark olive") and the scheme as a recolor prompt, hex list or JSON for AI recolor tools
+  - 106 tests: unit tests plus fast-check property tests over random colors and garbage input
+- `apps/photoshop` (0.4.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, role bar with value strip, variations, click a role to set the brush color, Add to Swatches, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
 - `apps/desktop` (standalone app) comes in M6.
 
 ## Load the plugin in Photoshop

@@ -111,6 +111,37 @@ html, body {
 .strip div { flex: 1; height: 16px; cursor: pointer; margin-right: -1px; }
 .strip div.base { border: 2px solid var(--text); }
 
+/* Bottom actions: two equal buttons side by side */
+.actions { display: flex; flex-direction: row; }
+.actions .btn { flex: 1; }
+.actions .btn + .btn { margin-left: 6px; }
+
+/* AI recolor box */
+.aiBox {
+  margin-top: 8px; padding: 8px; border-radius: 8px;
+  background-color: var(--raised); border: 1px solid var(--line);
+}
+.aiHead { display: flex; flex-direction: row; align-items: center; }
+.seg { flex: 1; display: flex; flex-direction: row; }
+.seg div {
+  height: 22px; padding: 0 10px; margin-right: 4px; border-radius: 11px;
+  display: flex; flex-direction: row; align-items: center;
+  font-size: 10px; font-weight: 600; cursor: pointer; opacity: 0.72;
+  border: 1px solid transparent;
+}
+.seg div:hover { opacity: 1; }
+.seg div.on { opacity: 1; border-color: var(--accent); background-color: var(--field); }
+.aiClose { width: 20px; height: 20px; font-size: 10px; cursor: pointer; opacity: 0.6; text-align: center; line-height: 20px; }
+.aiClose:hover { opacity: 1; }
+.aiText {
+  margin-top: 6px; padding: 6px 8px; border-radius: 6px; background-color: var(--field);
+  font-size: 10px; line-height: 14px; white-space: pre-wrap; max-height: 150px; overflow-y: auto;
+  user-select: text; cursor: text;
+}
+.aiText.mono { font-family: Consolas, 'Source Code Pro', monospace; }
+.aiFoot { display: flex; flex-direction: row; align-items: center; margin-top: 6px; }
+.aiHint { flex: 1; font-size: 10px; line-height: 13px; margin-left: 8px; opacity: 0.72; }
+
 .status { font-size: 10px; min-height: 13px; margin-top: 6px; }
 
 /* Browser-preview stand-in for Photoshop's sp-checkbox */

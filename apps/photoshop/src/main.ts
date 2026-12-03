@@ -1,5 +1,6 @@
 import {
-  HarmonyRule, LCH, PanelState, RGB, RULES, Role, Scheme, WARNING_TEXT, lchToDisplayRgb, parseColor,
+  HarmonyRule, LCH, PALETTE_FORMATS, PaletteFormat, PanelState, RGB, RULES, Role, Scheme, WARNING_TEXT,
+  lchToDisplayRgb, paletteText, parseColor,
   rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
   withHueChroma, withLightness, withPartnerDrag, withRule,
 } from '@harmoniee/color-core';
@@ -7,6 +8,7 @@ import { addSwatches, getForeground, inPhotoshop, onForegroundChange, setForegro
 import { Wheel } from './wheel';
 
 const STORE_KEY = 'harmoniee.state.v1';
+const AI_FORMAT_KEY = 'harmoniee.aiFormat';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let state: PanelState = loadState();
@@ -154,17 +156,80 @@ function buildBand(role: Role, i: number, count: number): Band {
   return { bar, barValue };
 }
 
-async function copyHex(hex: string, label: string) {
+/** Copies text to the clipboard (UXP or browser). Throws if neither works. */
+async function copyText(text: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const clip: any = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+  if (clip?.setContent) await clip.setContent({ 'text/plain': text }); // UXP
+  else if (clip?.writeText) await clip.writeText(text); // browser preview
+  else throw new Error('clipboard unavailable');
+}
+
+async function copyHex(hex: string, label: string) {
   try {
-    if (clip?.setContent) await clip.setContent({ 'text/plain': hex }); // UXP
-    else if (clip?.writeText) await clip.writeText(hex); // browser preview
-    else throw new Error('clipboard unavailable');
+    await copyText(hex);
     setStatus(inPhotoshop ? `Brush set to ${label}, ${hex} copied` : `Copied ${label} ${hex}`);
   } catch (e) {
     setStatus(`Couldn't copy ${hex}: ${(e as Error).message}`);
   }
+}
+
+// ---- AI recolor palette --------------------------------------------------------------
+
+let aiOpen = false;
+let aiFormat: PaletteFormat = loadAiFormat();
+
+function loadAiFormat(): PaletteFormat {
+  try {
+    const v = localStorage.getItem(AI_FORMAT_KEY);
+    if (PALETTE_FORMATS.some((f) => f.id === v)) return v as PaletteFormat;
+  } catch { /* storage unavailable */ }
+  return 'prompt';
+}
+
+/** Keeps the preview in step with the scheme while the box is open. */
+function renderAi() {
+  if (!aiOpen || !scheme) return;
+  $('aiText').textContent = paletteText(scheme, aiFormat);
+  $('aiText').classList.toggle('mono', aiFormat !== 'prompt');
+  $('aiHint').textContent = PALETTE_FORMATS.find((f) => f.id === aiFormat)!.hint;
+  const chips = $('aiFormats').children;
+  PALETTE_FORMATS.forEach((f, i) => chips[i]?.classList.toggle('on', f.id === aiFormat));
+}
+
+async function copyAi() {
+  const what: Record<PaletteFormat, string> = { prompt: 'recolor prompt', list: 'hex list', json: 'palette JSON' };
+  try {
+    await copyText(paletteText(scheme, aiFormat));
+    setStatus(`Copied the ${what[aiFormat]}. Paste it into your AI recolor tool.`);
+  } catch (e) {
+    setStatus(`Couldn't copy the palette: ${(e as Error).message}`);
+  }
+}
+
+function setAiOpen(open: boolean) {
+  aiOpen = open;
+  $('aiBox').classList.toggle('hidden', !open);
+  renderAi();
+}
+
+function initAi() {
+  const box = $('aiFormats');
+  for (const f of PALETTE_FORMATS) {
+    const chip = el('div', '', f.label);
+    chip.title = f.hint;
+    onPress(chip, () => {
+      aiFormat = f.id;
+      try { localStorage.setItem(AI_FORMAT_KEY, f.id); } catch { /* storage unavailable */ }
+      renderAi();
+      copyAi();
+    });
+    box.appendChild(chip);
+  }
+  // Extract opens the box and copies straight away, so one press is enough.
+  onPress($('extractPalette'), () => { setAiOpen(true); copyAi(); });
+  onPress($('aiCopy'), copyAi);
+  onPress($('aiClose'), () => setAiOpen(false));
 }
 
 let variationsOpen = false;
@@ -205,6 +270,7 @@ function update() {
   wheel.draw(state.base, scheme.harmony);
   renderRoles();
   renderVariations();
+  renderAi();
   scheduleSave();
 }
 
@@ -361,9 +427,12 @@ function init() {
   });
 
   onPress($('addSwatches'), addAllSwatches);
+  initAi();
 
   // Browser preview only: #expand opens every section for review screenshots.
   if (typeof location !== 'undefined' && location.hash === '#expand') toggle.click();
+  // Browser preview only: #ai opens the AI recolor box.
+  if (typeof location !== 'undefined' && location.hash.startsWith('#ai')) setAiOpen(true);
 
   update();
   setStatus(inPhotoshop ? '' : 'Preview mode, not in Photoshop');
