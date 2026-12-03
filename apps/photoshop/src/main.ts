@@ -1,12 +1,13 @@
 import {
-  CARD_STYLES, CardStyle, encodeAco, paletteCard, printShift, safeFileName, swatchGroupName, swatchList,
+  CARD_STYLES, CardStyle, RoleId, applyLut, encodeAco, gradientStops, planRecolor, recolorLut, samplePixels, paletteCard, printShift, safeFileName, swatchGroupName, swatchList,
   HarmonyRule, LCH, PALETTE_FORMATS, PaletteFormat, PanelState, RGB, RULES, Role, Scheme, VALUE_KEYS,
   ValueKey, WARNING_ROLES, WARNING_TEXT, contrastToClear, lchToDisplayRgb, paletteText, parseColor,
   rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
   withHueChroma, withLightness, withPartnerDrag, withRule, withValueKey,
 } from '@harmoniee/color-core';
 import {
-  activeDoc, addSwatchGroup, cmykRoundTrip, drawPaletteCard, getForeground, inPhotoshop, onDocumentChange,
+  activeDoc, activeLayerInfo, addFillLayer, addGradientMap, addSwatchGroup, recolorToNewLayer, toggleValueCheck,
+  valueCheckOn, cmykRoundTrip, drawPaletteCard, getForeground, inPhotoshop, onDocumentChange,
   onForegroundChange, setForeground,
 } from './ps';
 import { initTheme } from './theme';
@@ -15,6 +16,7 @@ import { Wheel } from './wheel';
 const STORE_KEY = 'harmoniee.state.v1';
 const AI_FORMAT_KEY = 'harmoniee.aiFormat';
 const CARD_STYLE_KEY = 'harmoniee.cardStyle';
+const APPLY_KEY = 'harmoniee.apply';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let state: PanelState = loadState();
@@ -292,12 +294,45 @@ function initAi() {
 }
 
 let variationsOpen = false;
+/** Which color the variations are for: the base or one of the roles. */
+let varFor: 'base' | RoleId = 'base';
+
+// ---- Role dots: a row of small color squares to pick a role ----------------------------
+
+interface Dots { render: (selected: string) => void }
+
+function roleDots(container: HTMLElement, withBase: boolean, onPick: (id: string) => void): Dots {
+  const ids = [...(withBase ? ['base'] : []), ...schemeFor(state).roles.map((r) => r.id)];
+  const dots = ids.map((id) => {
+    const d = el('div', 'dot');
+    d.setAttribute('role', 'button');
+    d.tabIndex = 0;
+    onPress(d, () => onPick(id));
+    container.appendChild(d);
+    return d;
+  });
+  return {
+    render(selected) {
+      ids.forEach((id, i) => {
+        const role = scheme.roles.find((r) => r.id === id);
+        const hex = role ? role.hex : hexOf(state.base);
+        dots[i].style.backgroundColor = hex;
+        dots[i].title = role ? `${role.label} ${role.hex}` : `Base ${hex}`;
+        dots[i].classList.toggle('on', id === selected);
+      });
+    },
+  };
+}
+
+let varDots: Dots | null = null;
 
 function renderVariations() {
   if (!variationsOpen) return;
+  varDots?.render(varFor);
   const box = $('variations');
   box.innerHTML = '';
-  const base = state.base;
+  const role = scheme.roles.find((r) => r.id === varFor);
+  const base = role ? role.lch : state.base;
   const { colors: scaleColors, baseIndex } = scale(base);
   const groups: [string, LCH[], number][] = [
     ['Scale 50 to 950', scaleColors, baseIndex],
@@ -314,7 +349,7 @@ function renderVariations() {
       const cell = el('div', [i === baseIdx ? 'base' : '', i === 0 ? 'endL' : '', i === colors.length - 1 ? 'endR' : ''].join(' ').trim());
       cell.style.backgroundColor = rgbToHex(rgb);
       cell.title = rgbToHex(rgb);
-      cell.addEventListener('click', () => pickColor(rgb, label));
+      cell.addEventListener('click', () => pickColor(rgb, `${role ? role.label : 'base'} ${label.toLowerCase()}`));
       strip.appendChild(cell);
     });
     row.appendChild(strip);
@@ -329,6 +364,7 @@ function update() {
   wheel.draw(state.base, scheme.harmony);
   renderRoles();
   renderVariations();
+  renderApply();
   renderAi();
   scheduleSave();
   schedulePrintCheck();
@@ -431,6 +467,132 @@ async function drawCard() {
   } finally {
     drawing = false;
   }
+}
+
+// ---- Apply to layers (M4) ------------------------------------------------------------
+
+interface ApplyPrefs { role: RoleId; blend: 'color' | 'normal' }
+let applyOpen = false;
+let apply: ApplyPrefs = loadApply();
+let applyDots: Dots | null = null;
+
+function loadApply(): ApplyPrefs {
+  try {
+    const v = JSON.parse(localStorage.getItem(APPLY_KEY) ?? 'null');
+    const roles: RoleId[] = ['dominant', 'secondary', 'accent', 'nuance', 'shadow'];
+    return { role: roles.includes(v?.role) ? v.role : 'dominant', blend: v?.blend === 'normal' ? 'normal' : 'color' };
+  } catch {
+    return { role: 'dominant', blend: 'color' };
+  }
+}
+
+function saveApply() {
+  try { localStorage.setItem(APPLY_KEY, JSON.stringify(apply)); } catch { /* storage unavailable */ }
+}
+
+function renderApply() {
+  if (!applyOpen) return;
+  applyDots?.render(apply.role);
+  const chips = $('blendModes').children;
+  (['color', 'normal'] as const).forEach((b, i) => chips[i]?.classList.toggle('on', b === apply.blend));
+  const r = scheme.roles.find((x) => x.id === apply.role)!;
+  $('fillLabel').textContent = `${r.label} ${r.hex}`;
+  renderValueCheck();
+}
+
+function renderValueCheck() {
+  $('valueCheck').classList.toggle('on', inPhotoshop && valueCheckOn());
+}
+
+/** Why an apply action can't run in the active document, or null when it can. */
+function applyBlocker(what: string): string | null {
+  if (!inPhotoshop) return `Open in Photoshop to ${what}`;
+  const doc = activeDoc();
+  if (!doc) return `Open a document to ${what}`;
+  if (doc.mode === 'other') return `This color mode doesn't take adjustment layers. Switch to RGB, CMYK or Grayscale (Image > Mode) to ${what}`;
+  return null;
+}
+
+let applying = false;
+async function runApply(what: string, fn: () => Promise<string>) {
+  const blocked = applyBlocker(what);
+  if (blocked) { setStatus(blocked); return; }
+  if (applying) return;
+  applying = true;
+  try {
+    setStatus(await fn());
+  } catch (e) {
+    setStatus(`Couldn't ${what}: ${(e as Error).message}`);
+  } finally {
+    applying = false;
+    renderValueCheck();
+  }
+}
+
+function applyFill() {
+  return runApply('add a fill layer', async () => {
+    const r = scheme.roles.find((x) => x.id === apply.role)!;
+    const { clipped } = await addFillLayer(`Harmoniee ${r.label} ${r.hex}`, r.rgb, apply.blend);
+    const mode = apply.blend === 'color' ? 'Color' : 'Normal';
+    return clipped
+      ? `${r.label} fill layer added in ${mode} mode, clipped to the layer below`
+      : `${r.label} fill layer added in ${mode} mode (a Background layer can't be clipped to)`;
+  });
+}
+
+function applyGradientMap() {
+  return runApply('add a gradient map', async () => {
+    const stops = gradientStops(scheme);
+    await addGradientMap(`Harmoniee gradient map (${stops.map((s) => s.role).join(', ')})`, stops);
+    return 'Gradient map added: darks take the shadow, mid values the dominant, lights the accent. Lower its opacity to blend';
+  });
+}
+
+function applyRecolor() {
+  const doc = activeDoc();
+  if (doc && doc.mode !== 'rgb') { setStatus('Recolor works in RGB documents. Switch with Image > Mode > RGB Color'); return; }
+  if (doc && doc.bits !== 8) { setStatus('Recolor works in 8-bit documents for now. Switch with Image > Mode > 8 Bits/Channel'); return; }
+  const layer = activeLayerInfo();
+  if (doc && (!layer || !/pixel|normal/i.test(layer.kind))) { setStatus('Select a pixel layer to recolor'); return; }
+  return runApply('recolor', async () => {
+    setStatus('Recoloring...');
+    const { width, height, masked } = await recolorToNewLayer((data, components) => {
+      const plan = planRecolor(samplePixels(data, components), scheme);
+      const lut = recolorLut(plan, scheme);
+      return (d, c) => applyLut(d, c, lut);
+    });
+    return `Recolored ${width} × ${height} px into a new "Harmoniee recolor" layer${masked ? ', masked to your selection' : ''}. The largest color became the dominant`;
+  });
+}
+
+function applyValueCheck() {
+  return runApply('run the value check', async () => {
+    const on = await toggleValueCheck();
+    return on ? 'Value check on: the image shows in grayscale. Press again to remove it' : 'Value check off';
+  });
+}
+
+function initApply() {
+  const toggle = $('toggleApply');
+  const setToggle = () => { toggle.textContent = `${applyOpen ? '▾' : '▸'}  Apply to layers`; };
+  setToggle();
+  onPress(toggle, () => {
+    applyOpen = !applyOpen;
+    $('applyBox').classList.toggle('hidden', !applyOpen);
+    setToggle();
+    renderApply();
+  });
+  applyDots = roleDots($('applyRoles'), false, (id) => { apply = { ...apply, role: id as RoleId }; saveApply(); renderApply(); });
+  for (const [id, label] of [['color', 'Color'], ['normal', 'Normal']] as const) {
+    const chip = el('div', '', label);
+    chip.title = id === 'color' ? 'Takes hue and saturation, keeps the shading underneath' : 'Covers with the flat color';
+    onPress(chip, () => { apply = { ...apply, blend: id }; saveApply(); renderApply(); });
+    $('blendModes').appendChild(chip);
+  }
+  onPress($('addFill'), applyFill);
+  onPress($('gradientMap'), applyGradientMap);
+  onPress($('recolor'), applyRecolor);
+  onPress($('valueCheck'), applyValueCheck);
 }
 
 // ---- Wiring ------------------------------------------------------------------------
@@ -543,7 +705,7 @@ function init() {
   setToggle();
   onPress(toggle, () => {
     variationsOpen = !variationsOpen;
-    $('variations').classList.toggle('hidden', !variationsOpen);
+    $('varBox').classList.toggle('hidden', !variationsOpen);
     setToggle();
     renderVariations();
   });
@@ -561,11 +723,13 @@ function init() {
   }
   renderCardStyles();
   onPress($('drawCard'), drawCard);
-  onDocumentChange(schedulePrintCheck);
+  varDots = roleDots($('varRoles'), true, (id) => { varFor = id as typeof varFor; renderVariations(); });
+  initApply();
+  onDocumentChange(() => { schedulePrintCheck(); renderValueCheck(); });
   initAi();
 
   // Browser preview only: #expand opens every section for review screenshots.
-  if (typeof location !== 'undefined' && location.hash === '#expand') toggle.click();
+  if (typeof location !== 'undefined' && location.hash.startsWith('#expand')) { toggle.click(); $('toggleApply').click(); }
   // Browser preview only: #light previews the light Photoshop theme.
   if (typeof location !== 'undefined' && location.hash.includes('light')) document.documentElement.classList.add('light');
   // Browser preview only: #ai opens the AI recolor box.

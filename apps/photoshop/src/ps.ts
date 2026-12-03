@@ -1,6 +1,6 @@
 // Thin wrappers around the Photoshop UXP API. Everything that changes Photoshop
 // runs inside core.executeAsModal, as UXP requires.
-import type { PaletteCard, RGB } from '@harmoniee/color-core';
+import type { GradientStop, PaletteCard, RGB } from '@harmoniee/color-core';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ps: any = typeof require === 'function' ? safeRequire('photoshop') : null;
@@ -206,10 +206,214 @@ export async function drawPaletteCard(card: PaletteCard): Promise<{ labels: numb
   return { labels: placed };
 }
 
+// ---- Apply tools (M4) ----------------------------------------------------------------
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Layer = any;
+
+/** Kind of the active layer, or null when there is none. */
+export function activeLayerInfo(): { name: string; kind: string; background: boolean } | null {
+  const layer: Layer = ps?.app?.activeDocument?.activeLayers?.[0];
+  if (!layer) return null;
+  return { name: layer.name, kind: String(layer.kind ?? ''), background: !!layer.isBackgroundLayer };
+}
+
+/**
+ * A Solid Color fill layer above the active layer, clipped to it where
+ * Photoshop allows (not to a Background layer). An active selection becomes
+ * its mask automatically. Returns whether it was clipped.
+ */
+export async function addFillLayer(name: string, rgb: RGB, blend: 'color' | 'normal'): Promise<{ clipped: boolean }> {
+  if (!ps) return { clipped: false };
+  const info = activeLayerInfo();
+  const clip = !!info && !info.background;
+  await ps.core.executeAsModal(
+    async () => {
+      await ps.action.batchPlay([{
+        _obj: 'make',
+        _target: [{ _ref: 'contentLayer' }],
+        using: {
+          _obj: 'contentLayer',
+          name,
+          mode: { _enum: 'blendMode', _value: blend },
+          group: clip,
+          type: { _obj: 'solidColorLayer', color: rgbDesc(rgb) },
+        },
+      }], {});
+    },
+    { commandName: 'Harmoniee: fill layer' },
+  );
+  return { clipped: clip };
+}
+
+/** A Gradient Map adjustment layer above the active layer with the given stops. */
+export async function addGradientMap(name: string, stops: GradientStop[]): Promise<void> {
+  if (!ps) return;
+  const loc = (t: number) => Math.round(Math.min(1, Math.max(0, t)) * 4096);
+  await ps.core.executeAsModal(
+    async () => {
+      await ps.action.batchPlay([{
+        _obj: 'make',
+        _target: [{ _ref: 'adjustmentLayer' }],
+        using: {
+          _obj: 'adjustmentLayer',
+          name,
+          type: {
+            _obj: 'gradientMapClass',
+            gradientsInterpolationMethod: { _enum: 'gradientInterpolationMethodType', _value: 'perceptual' },
+            gradient: {
+              _obj: 'gradientClassEvent',
+              name: 'Harmoniee',
+              gradientForm: { _enum: 'gradientForm', _value: 'customStops' },
+              interfaceIconFrameDimmed: 4096,
+              colors: stops.map((st) => ({
+                _obj: 'colorStop',
+                color: rgbDesc(st.rgb),
+                type: { _enum: 'colorStopType', _value: 'userStop' },
+                location: loc(st.location),
+                midpoint: 50,
+              })),
+              transparency: [0, 1].map((t) => ({
+                _obj: 'transferSpec', opacity: { _unit: 'percentUnit', _value: 100 }, location: loc(t), midpoint: 50,
+              })),
+            },
+          },
+        },
+      }], {});
+    },
+    { commandName: 'Harmoniee: gradient map' },
+  );
+}
+
+/**
+ * Reads the selected area of the active layer (or the whole layer without a
+ * selection), lets `process` turn its pixels into new ones, and writes them to
+ * a new layer "Harmoniee recolor" above it, masked to the selection. One undo
+ * step; the original layer is untouched. `prepare` sees the pixels first (for
+ * sampling) and returns the processor.
+ */
+export async function recolorToNewLayer(
+  prepare: (pixels: Uint8Array, components: number) => (pixels: Uint8Array, components: number) => Uint8Array,
+): Promise<{ width: number; height: number; masked: boolean }> {
+  if (!ps) throw new Error('not in Photoshop');
+  const doc = ps.app.activeDocument;
+  if (!doc) throw new Error('no document open');
+  const layer: Layer = doc.activeLayers?.[0];
+  if (!layer) throw new Error('no layer selected');
+  const imaging = ps.imaging;
+  let result = { width: 0, height: 0, masked: false };
+  await ps.core.executeAsModal(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    async (ctx: any) => {
+      const suspension = await ctx.hostControl.suspendHistory({ documentID: doc.id, name: 'Harmoniee recolor' });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let src: any = null, dst: any = null;
+      try {
+        let sel = null;
+        try { sel = doc.selection?.bounds ?? null; } catch { sel = null; }
+        const b = sel ?? layer.boundsNoEffects ?? layer.bounds;
+        const bounds = {
+          left: Math.max(0, Math.floor(b.left)), top: Math.max(0, Math.floor(b.top)),
+          right: Math.min(Number(doc.width), Math.ceil(b.right)), bottom: Math.min(Number(doc.height), Math.ceil(b.bottom)),
+        };
+        if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) throw new Error('the selected area is empty');
+        const got = await imaging.getPixels({
+          documentID: doc.id, layerID: layer.id, sourceBounds: bounds, colorSpace: 'RGB', componentSize: 8, applyAlpha: false,
+        });
+        src = got.imageData;
+        const data: Uint8Array = await src.getData();
+        const components: number = src.components;
+        const out = prepare(data, components)(data, components);
+        const target = await doc.createPixelLayer({ name: 'Harmoniee recolor' });
+        dst = await imaging.createImageDataFromBuffer(out, {
+          width: src.width, height: src.height, components, chunky: true, colorSpace: 'RGB',
+          ...(src.colorProfile ? { colorProfile: src.colorProfile } : {}),
+        });
+        const at = got.sourceBounds ?? bounds;
+        await imaging.putPixels({ documentID: doc.id, layerID: target.id, imageData: dst, targetBounds: { left: at.left, top: at.top }, replace: true });
+        if (sel) {
+          await ps.action.batchPlay([{
+            _obj: 'make',
+            new: { _class: 'channel' },
+            at: { _ref: 'channel', _enum: 'channel', _value: 'mask' },
+            using: { _enum: 'userMaskEnabled', _value: 'revealSelection' },
+          }], {});
+        }
+        result = { width: src.width, height: src.height, masked: !!sel };
+      } finally {
+        try { src?.dispose(); } catch { /* already freed */ }
+        try { dst?.dispose(); } catch { /* already freed */ }
+        await ctx.hostControl.resumeHistory(suspension);
+      }
+    },
+    { commandName: 'Harmoniee: recolor selection' },
+  );
+  return result;
+}
+
+export const VALUE_CHECK_NAME = 'Harmoniee value check';
+
+/** True when the value check layer is in the active document. */
+export function valueCheckOn(): boolean {
+  const doc = ps?.app?.activeDocument;
+  if (!doc) return false;
+  try { return doc.layers.some((l: Layer) => l.name === VALUE_CHECK_NAME); } catch { return false; }
+}
+
+/**
+ * Adds a Black & White adjustment layer at the top of the stack, or removes it
+ * when it is there. The layer that was active stays active. Returns the new state.
+ */
+export async function toggleValueCheck(): Promise<boolean> {
+  if (!ps) return false;
+  const doc = ps.app.activeDocument;
+  if (!doc) throw new Error('no document open');
+  let on = false;
+  await ps.core.executeAsModal(
+    async () => {
+      const existing = doc.layers.filter((l: Layer) => l.name === VALUE_CHECK_NAME);
+      if (existing.length) {
+        for (const l of existing) await l.delete();
+        on = false;
+        return;
+      }
+      const before: Layer = doc.activeLayers?.[0];
+      const top: Layer = doc.layers[0];
+      if (top) await ps.action.batchPlay([{ _obj: 'select', _target: [{ _ref: 'layer', _id: top.id }], makeVisible: false }], {});
+      await ps.action.batchPlay([{
+        _obj: 'make',
+        _target: [{ _ref: 'adjustmentLayer' }],
+        using: {
+          _obj: 'adjustmentLayer',
+          name: VALUE_CHECK_NAME,
+          type: {
+            _obj: 'blackAndWhite',
+            presetKind: { _enum: 'presetKindType', _value: 'presetKindDefault' },
+            red: 40, yellow: 60, green: 40, cyan: 60, blue: 20, magenta: 80,
+            useTint: false,
+          },
+        },
+      }], {});
+      // Keep it above everything even if the top layer was an open group.
+      try {
+        const made: Layer = doc.activeLayers?.[0];
+        const first: Layer = doc.layers[0];
+        if (made && first && made.id !== first.id) await made.move(first, ps.constants.ElementPlacement.PLACEBEFORE);
+      } catch { /* leave it where Photoshop put it */ }
+      if (before) {
+        try { await ps.action.batchPlay([{ _obj: 'select', _target: [{ _ref: 'layer', _id: before.id }], makeVisible: false }], {}); } catch { /* fine */ }
+      }
+      on = true;
+    },
+    { commandName: 'Harmoniee: value check' },
+  );
+  return on;
+}
+
 /** Calls back when the user switches, opens, closes or converts a document. */
 export function onDocumentChange(cb: () => void): void {
   if (!ps) return;
-  ps.action.addNotificationListener(['select', 'open', 'close', 'convertMode', 'newDocument'], () => cb());
+  ps.action.addNotificationListener(['select', 'open', 'close', 'convertMode', 'newDocument', 'delete', 'make'], () => cb());
 }
 
 /**
