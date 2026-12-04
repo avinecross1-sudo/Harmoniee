@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Harmoniee",
+  "version": "2.0.0",
+  "identifier": "app.harmoniee.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": ""
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Harmoniee",
+        "width": 340,
+        "height": 780,
+        "minWidth": 260,
+        "minHeight": 200,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "app"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "shortDescription": "Color harmony helper for artists",
+    "longDescription": "Pick a base color and a harmony rule; Harmoniee builds a five-role scheme in OKLCH and exports it for any painting program.",
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    },
+    "macOS": { "minimumSystemVersion": "10.15" }
+  }
+}

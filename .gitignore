@@ -4,3 +4,6 @@ dist/
 .DS_Store
 .cache/
 apps/photoshop/release/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+apps/desktop/release/

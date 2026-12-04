@@ -1,0 +1,51 @@
+/*
+  Standalone app additions (M6), on top of the panel's styles.css. A desktop
+  window has no Photoshop chrome around it, so it gets its own background and
+  scrollbars, plus the eyedropper loupe, export list and compact mode.
+*/
+html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+html.light, html.light body { --text: #222222; --bg: #ececec; }
+input, .aiText { user-select: text; -webkit-user-select: text; }
+.btn { cursor: default; }
+
+#scroller::-webkit-scrollbar { width: 8px; }
+#scroller::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
+/* Compact-mode toggle next to Pick */
+.compactBtn { font-size: 13px; }
+
+/* Eyedropper loupe */
+.pickBox {
+  display: flex; flex-direction: row; align-items: center;
+  margin-top: 8px; padding: 6px; border-radius: 8px; background-color: var(--field);
+}
+.pickBox.hidden, .exportBox.hidden, .btn.hidden { display: none; }
+.loupe { width: 88px; height: 88px; border-radius: 6px; image-rendering: pixelated; flex-shrink: 0; }
+.pickText { flex: 1; margin-left: 8px; min-width: 0; }
+.pickTop { display: flex; flex-direction: row; align-items: center; }
+.pickChip { width: 16px; height: 16px; border-radius: 4px; margin-right: 6px; }
+.pickHex { font-size: 13px; font-weight: 600; letter-spacing: 0.4px; }
+.pickHint { margin-top: 4px; opacity: 0.72; font-size: 10px; line-height: 1.35; }
+
+/* Export formats */
+.exportBox { margin-top: 8px; padding: 8px; border-radius: 8px; background-color: var(--field); }
+.exportBox .lbl { flex: 1; opacity: 0.72; }
+.exportFormats { display: flex; flex-wrap: wrap; margin: 6px 0 2px; }
+.exportFormats .btn { margin: 0 6px 6px 0; }
+.btn.primary.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Compact mode: the base, the scheme bar and the value strip only */
+html.compact #scroller { overflow: hidden; padding: 8px 10px; }
+html.compact #scroller > *:not(.base):not(.mix):not(.hintRow):not(#pickBox):not(#status) { display: none; }
+html.compact .hintRow { display: none; }
+html.compact .status { margin-top: 4px; max-height: 26px; overflow: hidden; }
+html.compact .mix { margin-top: 8px; }
+
+/* Native controls: Photoshop styles these itself; a webview needs it spelled out. */
+select {
+  width: 100%; height: 26px; border-radius: 6px; border: 1px solid var(--line);
+  background-color: var(--field); color: var(--text); font: inherit; font-size: 12px; padding: 0 6px;
+}
+select:focus { outline: none; border-color: var(--accent); }
+select option { background-color: var(--bg); color: var(--text); }
+input[type='range'] { accent-color: var(--accent); }
