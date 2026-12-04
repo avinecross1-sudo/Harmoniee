@@ -2,7 +2,7 @@
   "manifestVersion": 5,
   "id": "com.harmoniee.colorharmony",
   "name": "Harmoniee",
-  "version": "0.7.0",
+  "version": "1.2.0",
   "main": "index.html",
   "host": { "app": "PS", "minVersion": "25.0.0" },
   "entrypoints": [
@@ -22,5 +22,5 @@
   "icons": [
     { "width": 48, "height": 48, "path": "icons/plugin.png", "scale": [1, 2], "theme": ["all"], "species": ["pluginList"] }
   ],
-  "requiredPermissions": { "clipboard": "readAndWrite", "localFileSystem": "plugin" }
+  "requiredPermissions": { "clipboard": "readAndWrite", "localFileSystem": "request" }
 }

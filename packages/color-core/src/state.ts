@@ -1,10 +1,15 @@
 // The panel's state and the rules for changing it. Kept here, free of any
 // Photoshop or DOM code, so the Photoshop panel and the standalone app share
 // it and it can be unit tested.
-import { LCH, normalizeLch, rgbToOklch, hexToRgb } from './convert';
-import { maxChroma, relativeChroma, toGamut } from './gamut';
+import { LCH, normalizeLch, rgbToHex, rgbToOklch, hexToRgb } from './convert';
+import { lchToDisplayRgb, maxChroma, relativeChroma, toGamut } from './gamut';
 import { HarmonyRule, RULES, dragPartner } from './harmony';
-import { Scheme, ValueKey, VALUE_KEYS, buildScheme, clampSpread } from './scheme';
+import { RoleId, Scheme, ValueKey, VALUE_KEYS, buildScheme, clampSpread, valueWarnings } from './scheme';
+
+export const ROLE_IDS: RoleId[] = ['dominant', 'secondary', 'accent', 'nuance', 'shadow'];
+
+/** Role colors the artist locked: they stay as they are while the rest changes. */
+export type Locks = Partial<Record<RoleId, LCH>>;
 
 export interface PanelState {
   base: LCH;
@@ -16,6 +21,8 @@ export interface PanelState {
   valueKey: ValueKey;
   /** Follow the Photoshop foreground color as it changes. */
   follow: boolean;
+  /** Locked role colors (see Locks). */
+  locks: Locks;
 }
 
 export const DEFAULT_BASE_HEX = '#C2B15B';
@@ -28,6 +35,7 @@ export function defaultState(): PanelState {
     contrast: 28,
     valueKey: 'full',
     follow: true,
+    locks: {},
   };
 }
 
@@ -55,7 +63,52 @@ export function sanitizeState(raw: unknown): PanelState {
     contrast: whole(r.contrast, 0, 100, d.contrast),
     valueKey: isValueKey(r.valueKey) ? r.valueKey : d.valueKey,
     follow: typeof r.follow === 'boolean' ? r.follow : d.follow,
+    locks: sanitizeLocks(r.locks),
   };
+}
+
+function sanitizeLocks(raw: unknown): Locks {
+  const out: Locks = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const id of ROLE_IDS) {
+    const v = (raw as Record<string, Partial<LCH> | undefined>)[id];
+    if (v && typeof v === 'object' && [v.l, v.c, v.h].every((x) => x !== null && Number.isFinite(Number(x)))) {
+      out[id] = toGamut(normalizeLch(v));
+    }
+  }
+  return out;
+}
+
+/** Locks a role at its current color, or unlocks it. */
+export function withLockToggled(s: PanelState, id: RoleId): PanelState {
+  const locks = { ...s.locks };
+  if (locks[id]) delete locks[id];
+  else {
+    const role = schemeFor(s).roles.find((r) => r.id === id);
+    if (!role) return s;
+    locks[id] = role.lch;
+  }
+  return { ...s, locks };
+}
+
+/** Random source, injectable for tests: returns 0 <= x < 1. */
+export type Rng = () => number;
+
+/**
+ * A random palette that keeps every locked role. A locked dominant becomes
+ * the base, so the rest is built around it. The rule, spread and (unless the
+ * dominant is locked) base color change; contrast and value key stay.
+ */
+export function randomState(s: PanelState, rng: Rng = Math.random): PanelState {
+  const rule = RULES[Math.floor(rng() * RULES.length) % RULES.length];
+  const spread = rule.usesSpread ? Math.round(rule.minSpread + rng() * (Math.min(rule.maxSpread, 60) - rule.minSpread)) : s.spread;
+  let base: LCH;
+  if (s.locks.dominant) base = s.locks.dominant;
+  else {
+    const h = rng() * 360, l = 0.45 + rng() * 0.4, rel = 0.35 + rng() * 0.55;
+    base = { l, c: rel * maxChroma(l, h), h };
+  }
+  return withBase({ ...s, rule: rule.id, spread }, base);
 }
 
 /** Changing the rule resets spread to that rule's default (when it uses spread). */
@@ -117,8 +170,43 @@ export function withPartnerDrag(s: PanelState, index: number, h: number): PanelS
 
 /** The scheme the panel shows for a state. Same state, same scheme. */
 export function schemeFor(s: PanelState): Scheme {
-  return buildScheme({ base: s.base, rule: s.rule, spread: s.spread, contrast: s.contrast, valueKey: s.valueKey });
+  const scheme = buildScheme({ base: s.base, rule: s.rule, spread: s.spread, contrast: s.contrast, valueKey: s.valueKey });
+  const locks = s.locks ?? {};
+  if (!Object.keys(locks).length) return scheme;
+  const roles = scheme.roles.map((r) => {
+    const lch = locks[r.id];
+    if (!lch) return r;
+    const rgb = lchToDisplayRgb(lch);
+    return { ...r, lch, rgb, hex: rgbToHex(rgb) };
+  });
+  return { ...scheme, roles, warnings: valueWarnings(roles) };
 }
+
+/** Same palette (ignores follow), for history and the library. */
+export function sameState(a: PanelState, b: PanelState): boolean {
+  const key = (s: PanelState) => JSON.stringify([s.base, s.rule, s.spread, s.contrast, s.valueKey, s.locks]);
+  return key(a) === key(b);
+}
+
+// ---- History -----------------------------------------------------------------------
+
+export interface History { states: PanelState[]; index: number }
+
+export const HISTORY_LIMIT = 30;
+
+export const emptyHistory = (s: PanelState): History => ({ states: [s], index: 0 });
+
+/** Records a settled state. Drops any redo states, skips repeats, keeps the last 30. */
+export function pushHistory(h: History, s: PanelState): History {
+  if (sameState(h.states[h.index], s)) return h;
+  const states = [...h.states.slice(0, h.index + 1), s].slice(-HISTORY_LIMIT);
+  return { states, index: states.length - 1 };
+}
+
+export const canBack = (h: History) => h.index > 0;
+export const canForward = (h: History) => h.index < h.states.length - 1;
+export const historyBack = (h: History): History => (canBack(h) ? { ...h, index: h.index - 1 } : h);
+export const historyForward = (h: History): History => (canForward(h) ? { ...h, index: h.index + 1 } : h);
 
 /**
  * The smallest tone contrast at or above the current one whose scheme has no

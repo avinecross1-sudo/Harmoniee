@@ -3,3 +3,4 @@ dist/
 *.ccx
 .DS_Store
 .cache/
+apps/photoshop/release/
