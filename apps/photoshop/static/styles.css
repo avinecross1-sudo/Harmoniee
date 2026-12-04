@@ -143,6 +143,24 @@ html, body {
 .strip div { flex: 1; height: 16px; cursor: pointer; margin-right: -1px; }
 .strip div.base { border: 2px solid var(--text); }
 
+/* Role dots: pick a role for variations or a fill */
+.dots { display: flex; flex-direction: row; align-items: center; }
+.dots .dot {
+  width: 18px; height: 18px; border-radius: 9px; margin-right: 6px; cursor: pointer;
+  border: 2px solid transparent;
+}
+.dots .dot.on { border-color: var(--text); }
+#varRoles { margin: 4px 0 2px; }
+.fillLabel { font-size: 10px; opacity: 0.72; margin-left: 2px; white-space: nowrap; overflow: hidden; }
+
+/* Apply to layers */
+.applyBox { margin-bottom: 2px; }
+.applyBox .keyRow .pill { height: 22px; padding: 0 12px; }
+.applyBtns { display: flex; flex-direction: row; margin-top: 6px; }
+.applyBtns .btn { flex: 1; padding: 0 4px; }
+.applyBtns .btn + .btn { margin-left: 6px; }
+.btn.on { border-color: var(--accent); background-color: var(--hover-field); }
+
 /* Bottom actions: two equal buttons side by side */
 .actions { display: flex; flex-direction: row; }
 .actions .btn { flex: 1; }

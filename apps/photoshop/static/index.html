@@ -63,7 +63,30 @@
 
   <!-- Variations -->
   <div id="toggleVariations" class="disclosure" role="button" tabindex="0"></div>
-  <div id="variations" class="hidden"></div>
+  <div id="varBox" class="hidden">
+    <div id="varRoles" class="dots" title="Show variations for the base or one role"></div>
+    <div id="variations"></div>
+  </div>
+
+  <!-- Apply to layers: new layers only, each one undo step -->
+  <div id="toggleApply" class="disclosure" role="button" tabindex="0"></div>
+  <div id="applyBox" class="applyBox hidden">
+    <div class="field keyRow">
+      <span class="lbl">Fill</span>
+      <div id="applyRoles" class="dots"></div>
+      <span id="fillLabel" class="fillLabel"></span>
+    </div>
+    <div class="field keyRow">
+      <span class="lbl">Blend</span>
+      <div id="blendModes" class="seg"></div>
+      <div id="addFill" class="btn pill" role="button" tabindex="0" title="Solid Color fill layer clipped to the selected layer">Add fill</div>
+    </div>
+    <div class="applyBtns">
+      <div id="gradientMap" class="btn pill" role="button" tabindex="0" title="Gradient Map adjustment: shadow to dominant to accent by value">Gradient map</div>
+      <div id="recolor" class="btn pill" role="button" tabindex="0" title="Map the selected area's colors to the scheme's roles, on a new layer">Recolor</div>
+      <div id="valueCheck" class="btn pill" role="button" tabindex="0" title="Toggle a Black &amp; White layer at the top to check values">Value check</div>
+    </div>
+  </div>
 
   <!-- Palette card: drawn on the canvas as its own layer group -->
   <div class="field keyRow cardRow" title="Draw a labeled palette card on a new layer group in the open document">

@@ -4,9 +4,9 @@ A free color harmony helper for artists. Pick one base color, choose a harmony r
 
 Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan").
 
-## Status: M3 Photoshop actions (v0.6.0)
+## Status: M4 Apply tools (v0.7.0)
 
-- `packages/color-core` (0.5.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
+- `packages/color-core` (0.6.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
   - OKLCH / OKLab / sRGB / HSL conversions; gamut mapping that lowers chroma at fixed L and h
   - 8 harmony rules (including Accented analogous: base, ±spread and the complement) with relative chroma, five-role scheme with tone contrast and value warnings
   - Value presets: Full range, High key (L 0.6 to 0.95), Low key (L 0.15 to 0.5)
@@ -16,8 +16,9 @@ Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan"
   - `colorName` / `paletteText`: plain color names ("light ochre", "dark olive") and the scheme as a recolor prompt, hex list or JSON for AI recolor tools
   - Value warnings name the roles they are about (`WARNING_ROLES`); `contrastToClear` finds the smallest tone contrast that clears them
   - Photoshop outputs: `swatchGroupName` / `swatchList`, `encodeAco` / `decodeAco` (.aco swatch files), `paletteCard` (layout for the strip, grid and 60/30/10 cards) and `printShift` (CMYK print check)
-  - 131 tests: unit tests plus fast-check property tests over random colors and garbage input
-- `apps/photoshop` (0.6.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, value key (Full range, High key, Low key), value warnings marked on the value strip with a one-click **Fix**, light and dark theme that follows Photoshop's interface brightness, role bar with value strip, variations, click a role to set the brush color, **Add swatch group** (the five roles as one named group in the Swatches panel), **palette card** (Strip, Grid or 60/30/10 card drawn on a new "Harmoniee palette" layer group, one undo step), CMYK print marks on roles that will print duller, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
+  - Apply tools: `gradientStops` (Gradient Map stops by value), `planRecolor` / `recolorLut` / `applyLut` (k-means in OKLab, clusters mapped to roles by area, shading kept, interpolated lookup table)
+  - 143 tests: unit tests plus fast-check property tests over random colors and garbage input
+- `apps/photoshop` (0.7.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, value key (Full range, High key, Low key), value warnings marked on the value strip with a one-click **Fix**, light and dark theme that follows Photoshop's interface brightness, role bar with value strip, variations, click a role to set the brush color, **Add swatch group** (the five roles as one named group in the Swatches panel), **palette card** (Strip, Grid or 60/30/10 card drawn on a new "Harmoniee palette" layer group, one undo step), CMYK print marks on roles that will print duller, **Apply to layers** (role fill layer in Color or Normal mode clipped to the selected layer, Gradient Map from shadow to dominant to accent, Recolor that maps the selected area's colors to the roles on a new masked layer, Value check toggle), variations for the base or any role, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
 - `apps/desktop` (standalone app) comes in M6.
 
 ## Load the plugin in Photoshop
@@ -40,6 +41,17 @@ npm run typecheck
 npm run build     # writes apps/photoshop/dist
 npm run watch     # rebuild on change; use "Reload" in UXP Developer Tool
 ```
+
+## M4 checklist (try in Photoshop)
+
+Open **Apply to layers** under Variations.
+
+- [ ] **Add fill** with a pixel layer selected: a Solid Color fill layer appears above it, clipped (the small arrow in the Layers panel), in the blend mode chosen. With a selection active it gets a mask. On a Background layer it is added unclipped and the status line says why
+- [ ] **Gradient map**: a Gradient Map adjustment layer appears; darks take the shadow color, mid values the dominant, lights the accent. Double-click its icon: the gradient has three stops
+- [ ] **Recolor** on a flat-color painting in an 8-bit RGB document: a "Harmoniee recolor" layer appears above, the largest color area became the dominant, shading is kept. With a lasso selection it is masked to the selection. One Ctrl/Cmd+Z removes it
+- [ ] Recolor in CMYK, 16-bit, or with a text layer selected: a clear message, no error
+- [ ] **Value check**: adds "Harmoniee value check" at the top of the layer stack and the button stays highlighted; press again to remove it. The layer you had selected stays selected
+- [ ] **Variations**: the row of dots switches the strips between the base and each role
 
 ## M3 checklist (try in Photoshop)
 
