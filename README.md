@@ -38,8 +38,8 @@ The ready-built panel is in `apps/photoshop/dist`, so you can load it without bu
 
 ## Run the standalone app
 
-- **Windows**: run `Harmoniee_2.0.0_x64-setup.exe`. It installs for your user only (no admin prompt) and adds Harmoniee to the Start menu. Windows SmartScreen may warn about an unknown publisher because the file isn't signed: **More info > Run anyway**. Or unzip `Harmoniee-2.0.0-windows-portable.zip` and run `harmoniee.exe` (keep `WebView2Loader.dll` next to it). Needs the WebView2 runtime, which Windows 10 and 11 already have.
-- **macOS**: the "Desktop app" GitHub Actions workflow builds a universal .dmg (run it from the Actions tab). The first time, right-click the app > Open, and allow Harmoniee under System Settings > Privacy & Security > Screen Recording so the eyedropper can read the screen.
+- **Windows**: run `Harmoniee_2.0.0_x64-setup.exe`. It installs for your user only (no admin prompt) and adds Harmoniee to the Start menu. Windows SmartScreen may warn about an unknown publisher because the file isn't signed: **More info > Run anyway**. Or unzip `Harmoniee-2.0.0-windows-portable.zip` and run `harmoniee.exe`. Needs the WebView2 runtime, which Windows 10 and 11 already have.
+- **macOS**: download `Harmoniee_2.0.0_universal.dmg` from the GitHub release. The first time, right-click the app > Open, and allow Harmoniee under System Settings > Privacy & Security > Screen Recording so the eyedropper can read the screen.
 - **Web page**: `npm run build:desktop`, then serve `apps/desktop/dist` (for example `npx serve apps/desktop/dist`).
 
 Build the app yourself (needs Rust and the Tauri prerequisites for your system): `npm run app`. The Windows installer above was cross-built on Linux with `npm run app:windows-gnu -w @harmoniee/desktop` (needs mingw-w64 and NSIS).
