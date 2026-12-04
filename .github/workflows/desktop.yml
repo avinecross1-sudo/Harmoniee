@@ -99,4 +99,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Harmoniee ${{ steps.v.outputs.version }}
           body_path: .github/release-notes/v${{ steps.v.outputs.version }}.md
-          files: files/*
+          # Artifacts keep their folders (release/..., universal-apple-darwin/...), so match at any depth.
+          files: |
+            files/**/*.exe
+            files/**/*.zip
+            files/**/*.dmg
+            files/**/*.ccx
