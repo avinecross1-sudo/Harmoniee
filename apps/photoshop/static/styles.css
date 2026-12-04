@@ -151,7 +151,8 @@ html, body {
 }
 .dots .dot.on { border-color: var(--text); }
 #varRoles { margin: 4px 0 2px; }
-.fillLabel { font-size: 10px; opacity: 0.72; margin-left: 2px; white-space: nowrap; overflow: hidden; }
+.fillLabel { flex: 1; font-size: 10px; opacity: 0.72; margin-left: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#applyRoles .dot { width: 16px; height: 16px; margin-right: 4px; }
 
 /* Apply to layers */
 .applyBox { margin-bottom: 2px; }
@@ -160,6 +161,43 @@ html, body {
 .applyBtns .btn { flex: 1; padding: 0 4px; }
 .applyBtns .btn + .btn { margin-left: 6px; }
 .btn.on { border-color: var(--accent); background-color: var(--hover-field); }
+
+/* Explore row */
+.exploreRow { margin-top: 2px; }
+.exploreRow .dots .dot { width: 14px; height: 14px; margin-right: 3px; }
+.exploreRow .lbl { width: 34px; }
+.btn.icon { width: 22px; height: 22px; border-radius: 11px; font-size: 14px; margin-left: 4px; flex-shrink: 0; line-height: 18px; }
+.exploreRow .pill { height: 22px; padding: 0 10px; margin-left: 6px; }
+.btn.disabled { opacity: 0.35; }
+
+/* Scheme check */
+.checkHint { font-size: 10px; opacity: 0.72; margin-left: 8px; }
+#runCheck { height: 22px; padding: 0 12px; }
+.checkResult { margin: 4px 0 2px; padding: 8px; border-radius: 8px; background-color: var(--raised); border: 1px solid var(--line); }
+.checkRow { display: flex; flex-direction: row; align-items: flex-end; margin: 3px 0; }
+.checkRow .lbl { width: 46px; flex-shrink: 0; font-size: 10px; opacity: 0.72; }
+.checkBar { flex: 1; display: flex; flex-direction: row; height: 12px; }
+.checkBar div { height: 12px; margin-right: 1px; }
+.checkBar div.off { background-color: #8a8a8a; }
+.checkVerdict { font-size: 11px; line-height: 15px; margin-top: 6px; }
+.checkVerdict.warn { color: var(--warn); }
+.checkNotes { font-size: 10px; line-height: 13px; opacity: 0.72; margin-top: 2px; }
+.checkValues { flex: 1; display: flex; flex-direction: row; align-items: flex-end; height: 26px; }
+.checkValues div { flex: 1; margin-right: 1px; border-radius: 1px; }
+
+/* Library */
+.libBtns { display: flex; flex-direction: row; align-items: center; margin: 4px 0; }
+.libBtns .pill { height: 22px; padding: 0 10px; margin-right: 4px; }
+.libCount { font-size: 10px; opacity: 0.72; margin-left: 2px; }
+.libList { max-height: 180px; overflow-y: auto; }
+.libRow { display: flex; flex-direction: row; align-items: center; padding: 3px 0; }
+.libStrip { --r: 4px; width: 70px; height: 14px; display: flex; flex-direction: row; flex-shrink: 0; cursor: pointer; }
+.libStrip div { height: 14px; margin-right: -1px; }
+.libName { flex: 1; font-size: 10px; margin-left: 8px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.libName:hover { text-decoration: underline; }
+.libDel { width: 18px; text-align: center; font-size: 10px; opacity: 0.5; cursor: pointer; }
+.libDel:hover { opacity: 1; }
+.libEmpty { font-size: 10px; opacity: 0.72; line-height: 13px; margin: 2px 0 4px; }
 
 /* Bottom actions: two equal buttons side by side */
 .actions { display: flex; flex-direction: row; }

@@ -131,7 +131,8 @@ describe('panel state', () => {
     const s = sanitizeState({ rule: 'nope', spread: 33.6, contrast: 900, valueKey: 'mid', follow: 'yes' });
     expect(s).toMatchObject({ rule: d.rule, spread: 34, contrast: 100, valueKey: d.valueKey, follow: d.follow });
     const good = { base: { l: 0.4, c: 0.05, h: 400 }, rule: 'split', spread: 20, contrast: 10, valueKey: 'low', follow: false };
-    expect(sanitizeState(good)).toEqual({ ...good, base: { l: 0.4, c: 0.05, h: 40 } });
+    // States saved before locks existed load with no locks.
+    expect(sanitizeState(good)).toEqual({ ...good, base: { l: 0.4, c: 0.05, h: 40 }, locks: {} });
   });
 
   it('sanitizeState brings an out-of-gamut saved base into gamut', () => {

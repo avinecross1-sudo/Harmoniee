@@ -410,6 +410,58 @@ export async function toggleValueCheck(): Promise<boolean> {
   return on;
 }
 
+// ---- Check and library (M5) -------------------------------------------------------------
+
+/**
+ * The visible canvas (all layers merged), scaled so its long side is at most
+ * `maxSide` pixels. Interleaved 8-bit RGB or RGBA.
+ */
+export async function readComposite(maxSide = 256): Promise<{ data: Uint8Array; components: number; width: number; height: number }> {
+  if (!ps) throw new Error('not in Photoshop');
+  const doc = ps.app.activeDocument;
+  if (!doc) throw new Error('no document open');
+  const W = Number(doc.width), H = Number(doc.height);
+  const k = Math.min(1, maxSide / Math.max(W, H));
+  const targetSize = { width: Math.max(1, Math.round(W * k)), height: Math.max(1, Math.round(H * k)) };
+  let out = { data: new Uint8Array(0), components: 3, width: 0, height: 0 };
+  await ps.core.executeAsModal(
+    async () => {
+      const got = await ps.imaging.getPixels({ documentID: doc.id, targetSize, colorSpace: 'RGB', componentSize: 8 });
+      const img = got.imageData;
+      try {
+        out = { data: await img.getData(), components: img.components, width: img.width, height: img.height };
+      } finally {
+        try { img.dispose(); } catch { /* already freed */ }
+      }
+    },
+    { commandName: 'Harmoniee: scheme check' },
+  );
+  return out;
+}
+
+/**
+ * Asks where to save and writes the file. Returns the file name, or null when
+ * the artist cancels.
+ */
+export async function saveFile(suggestedName: string, ext: string, content: Uint8Array | string): Promise<string | null> {
+  if (!uxp) throw new Error('not in Photoshop');
+  const fs = uxp.storage.localFileSystem;
+  const file = await fs.getFileForSaving(suggestedName, { types: [ext] });
+  if (!file) return null;
+  if (typeof content === 'string') await file.write(content, { format: uxp.storage.formats.utf8 });
+  else await file.write(content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength), { format: uxp.storage.formats.binary });
+  return file.name ?? suggestedName;
+}
+
+/** Asks for a file to open and returns its text, or null when the artist cancels. */
+export async function openTextFile(ext: string): Promise<{ name: string; text: string } | null> {
+  if (!uxp) throw new Error('not in Photoshop');
+  const file = await uxp.storage.localFileSystem.getFileForOpening({ types: [ext] });
+  if (!file) return null;
+  const text = await file.read({ format: uxp.storage.formats.utf8 });
+  return { name: file.name, text: String(text) };
+}
+
 /** Calls back when the user switches, opens, closes or converts a document. */
 export function onDocumentChange(cb: () => void): void {
   if (!ps) return;

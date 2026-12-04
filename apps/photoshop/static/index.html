@@ -60,6 +60,15 @@
     <div id="fixWarning" class="fix hidden" role="button" tabindex="0" title="Raise tone contrast just enough to clear the warning">Fix</div>
   </div>
 
+  <!-- Explore: lock roles, roll a random palette around them, step through history -->
+  <div class="field keyRow exploreRow">
+    <span class="lbl" title="Locked roles keep their color while everything else changes">Lock</span>
+    <div id="lockDots" class="dots"></div>
+    <div id="histBack" class="btn icon" role="button" tabindex="0" title="Previous palette">‹</div>
+    <div id="histFwd" class="btn icon" role="button" tabindex="0" title="Next palette">›</div>
+    <div id="randomize" class="btn pill" role="button" tabindex="0" title="A random palette that keeps the locked roles">Random</div>
+  </div>
+
 
   <!-- Variations -->
   <div id="toggleVariations" class="disclosure" role="button" tabindex="0"></div>
@@ -86,6 +95,36 @@
       <div id="recolor" class="btn pill" role="button" tabindex="0" title="Map the selected area's colors to the scheme's roles, on a new layer">Recolor</div>
       <div id="valueCheck" class="btn pill" role="button" tabindex="0" title="Toggle a Black &amp; White layer at the top to check values">Value check</div>
     </div>
+  </div>
+
+  <!-- Scheme check: how close the painting is to 60/30/10 -->
+  <div id="toggleCheck" class="disclosure" role="button" tabindex="0"></div>
+  <div id="checkBox" class="hidden">
+    <div class="field keyRow">
+      <div id="runCheck" class="btn pill" role="button" tabindex="0" title="Read the visible canvas and compare it with the scheme">Check canvas</div>
+      <span class="checkHint">Compares the visible canvas with the plan</span>
+    </div>
+    <div id="checkResult" class="checkResult hidden">
+      <div class="checkRow"><span class="lbl">Plan</span><div id="checkPlan" class="checkBar"></div></div>
+      <div class="checkRow"><span class="lbl">Canvas</span><div id="checkCanvas" class="checkBar"></div></div>
+      <div id="checkVerdict" class="checkVerdict"></div>
+      <div id="checkNotes" class="checkNotes"></div>
+      <div class="checkRow"><span class="lbl">Values</span><div id="checkValues" class="checkValues"></div></div>
+    </div>
+  </div>
+
+  <!-- Library: saved palettes, .ase and JSON export -->
+  <div id="toggleLibrary" class="disclosure" role="button" tabindex="0"></div>
+  <div id="libraryBox" class="hidden">
+    <div class="libBtns">
+      <div id="libSave" class="btn pill" role="button" tabindex="0" title="Save the current palette to the library">Save</div>
+      <div id="libAse" class="btn pill" role="button" tabindex="0" title="Export the library as .ase swatches (Illustrator, InDesign, Photoshop)">.ase</div>
+      <div id="libJson" class="btn pill" role="button" tabindex="0" title="Export the library as JSON (can be imported again)">JSON</div>
+      <div id="libImport" class="btn pill" role="button" tabindex="0" title="Import palettes from a Harmoniee JSON file">Import</div>
+      <span id="libCount" class="libCount"></span>
+    </div>
+    <div id="libList" class="libList"></div>
+    <div id="libEmpty" class="libEmpty">No saved palettes yet. Save keeps the current one here, across files and sessions.</div>
   </div>
 
   <!-- Palette card: drawn on the canvas as its own layer group -->

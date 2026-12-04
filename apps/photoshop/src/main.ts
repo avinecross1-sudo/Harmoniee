@@ -1,4 +1,7 @@
 import {
+  History, ROLE_IDS, SavedPalette, SchemeCheck, addToLibrary, canBack, canForward, emptyHistory, historyBack, historyForward,
+  libraryAse, libraryJson, pushHistory, randomState, removeFromLibrary, sameState, sanitizeLibrary,
+  savePalette, schemeCheck, withLockToggled,
   CARD_STYLES, CardStyle, RoleId, applyLut, encodeAco, gradientStops, planRecolor, recolorLut, samplePixels, paletteCard, printShift, safeFileName, swatchGroupName, swatchList,
   HarmonyRule, LCH, PALETTE_FORMATS, PaletteFormat, PanelState, RGB, RULES, Role, Scheme, VALUE_KEYS,
   ValueKey, WARNING_ROLES, WARNING_TEXT, contrastToClear, lchToDisplayRgb, paletteText, parseColor,
@@ -6,6 +9,7 @@ import {
   withHueChroma, withLightness, withPartnerDrag, withRule, withValueKey,
 } from '@harmoniee/color-core';
 import {
+  openTextFile, readComposite, saveFile,
   activeDoc, activeLayerInfo, addFillLayer, addGradientMap, addSwatchGroup, recolorToNewLayer, toggleValueCheck,
   valueCheckOn, cmykRoundTrip, drawPaletteCard, getForeground, inPhotoshop, onDocumentChange,
   onForegroundChange, setForeground,
@@ -17,6 +21,7 @@ const STORE_KEY = 'harmoniee.state.v1';
 const AI_FORMAT_KEY = 'harmoniee.aiFormat';
 const CARD_STYLE_KEY = 'harmoniee.cardStyle';
 const APPLY_KEY = 'harmoniee.apply';
+const LIBRARY_KEY = 'harmoniee.library.v1';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let state: PanelState = loadState();
@@ -365,9 +370,13 @@ function update() {
   renderRoles();
   renderVariations();
   renderApply();
+  renderExplore();
+  renderLibrary();
+  renderCheck();
   renderAi();
   scheduleSave();
   schedulePrintCheck();
+  scheduleHistory();
 }
 
 // Sliders and wheel drags fire many events per frame; coalesce them into one
@@ -389,6 +398,268 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(saveState, 400);
+}
+
+// ---- Explore: locks, random, history (M5) ----------------------------------------------
+
+let history: History = emptyHistory(state);
+let historyTimer: ReturnType<typeof setTimeout> | null = null;
+/** True while showing a history step, so it isn't recorded again. */
+let navigating = false;
+
+/** Records the state once it has settled (no change for 700 ms). */
+function scheduleHistory() {
+  if (navigating) { navigating = false; return; }
+  if (historyTimer) clearTimeout(historyTimer);
+  historyTimer = setTimeout(() => { history = pushHistory(history, state); renderExplore(); }, 700);
+}
+
+function goHistory(dir: -1 | 1) {
+  // Record a change that hasn't settled yet, so Back returns to it later.
+  if (historyTimer) { clearTimeout(historyTimer); historyTimer = null; history = pushHistory(history, state); }
+  const next = dir < 0 ? historyBack(history) : historyForward(history);
+  if (next === history) return;
+  history = next;
+  navigating = true;
+  state = { ...history.states[history.index], follow: state.follow };
+  scheduleUpdate();
+  setStatus(`Palette ${history.index + 1} of ${history.states.length}`);
+}
+
+const lockDotEls: HTMLElement[] = [];
+
+function renderExplore() {
+  if (!scheme) return;
+  ROLE_IDS.forEach((id, i) => {
+    const d = lockDotEls[i];
+    if (!d) return;
+    const role = scheme.roles.find((r) => r.id === id)!;
+    const locked = !!state.locks[id];
+    d.style.backgroundColor = role.hex;
+    d.classList.toggle('on', locked);
+    d.title = locked ? `${role.label} ${role.hex} is locked. Click to unlock` : `Lock ${role.label} ${role.hex} so Random keeps it`;
+  });
+  $('histBack').classList.toggle('disabled', !canBack(history));
+  $('histFwd').classList.toggle('disabled', !canForward(history));
+}
+
+function initExplore() {
+  ROLE_IDS.forEach((id) => {
+    const d = el('div', 'dot');
+    d.setAttribute('role', 'button');
+    d.tabIndex = 0;
+    onPress(d, () => {
+      state = withLockToggled(state, id);
+      scheduleUpdate();
+      const label = scheme.roles.find((r) => r.id === id)!.label;
+      setStatus(state.locks[id] ? `${label} locked. Random and color changes keep it` : `${label} unlocked`);
+    });
+    $('lockDots').appendChild(d);
+    lockDotEls.push(d);
+  });
+  onPress($('randomize'), () => {
+    state = randomState(state);
+    scheduleUpdate();
+    const n = Object.keys(state.locks).length;
+    setStatus(n ? `Random palette around ${n} locked ${n === 1 ? 'role' : 'roles'}` : 'Random palette. Lock a role to keep it next time');
+  });
+  onPress($('histBack'), () => goHistory(-1));
+  onPress($('histFwd'), () => goHistory(1));
+}
+
+// ---- Library (M5) -----------------------------------------------------------------------
+
+let libraryOpen = false;
+let library: SavedPalette[] = loadLibrary();
+
+function loadLibrary(): SavedPalette[] {
+  try { return sanitizeLibrary(JSON.parse(localStorage.getItem(LIBRARY_KEY) ?? '[]')); } catch { return []; }
+}
+
+function storeLibrary() {
+  try { localStorage.setItem(LIBRARY_KEY, JSON.stringify(library)); } catch { setStatus("Couldn't save the library in Photoshop's plugin storage"); }
+}
+
+/** The list is rebuilt only when the library changes, not on every color change. */
+let libraryDrawn = '';
+function renderLibrary() {
+  if (!libraryOpen) return;
+  const key = JSON.stringify(library.map((p) => [p.id, p.name]));
+  $('libEmpty').classList.toggle('hidden', library.length > 0);
+  $('libCount').textContent = library.length ? `${library.length} saved` : '';
+  if (key === libraryDrawn) return;
+  libraryDrawn = key;
+  const list = $('libList');
+  list.innerHTML = '';
+  for (const p of library) {
+    const row = el('div', 'libRow');
+    const strip = el('div', 'libStrip');
+    schemeFor(p.state).roles.forEach((r, i, all) => {
+      const seg = el('div', (i === 0 ? 'endL ' : '') + (i === all.length - 1 ? 'endR' : ''));
+      seg.style.backgroundColor = r.hex;
+      seg.style.flex = String(BAR_WIDTH[r.id]);
+      strip.appendChild(seg);
+    });
+    row.appendChild(strip);
+    const name = el('div', 'libName', p.name);
+    name.title = `Saved ${new Date(p.savedAt).toLocaleDateString()}. Click to load`;
+    row.appendChild(name);
+    const del = el('div', 'libDel', '✕');
+    del.title = 'Remove from library';
+    del.setAttribute('role', 'button');
+    onPress(del, () => {
+      library = removeFromLibrary(library, p.id);
+      storeLibrary();
+      renderLibrary();
+      setStatus(`Removed "${p.name}"`);
+    });
+    row.appendChild(del);
+    onPress(strip, () => loadPalette(p));
+    onPress(name, () => loadPalette(p));
+    list.appendChild(row);
+  }
+}
+
+function loadPalette(p: SavedPalette) {
+  state = { ...p.state, follow: state.follow };
+  scheduleUpdate();
+  setStatus(`Loaded "${p.name}". Back (‹) returns to the previous palette`);
+}
+
+async function exportFile(what: string, name: string, ext: string, content: () => Uint8Array | string) {
+  if (!inPhotoshop) { setStatus(`Open in Photoshop to export ${what}`); return; }
+  try {
+    const saved = await saveFile(name, ext, content());
+    setStatus(saved ? `Saved ${saved}` : 'Export cancelled');
+  } catch (e) {
+    setStatus(`Couldn't export ${what}: ${(e as Error).message}`);
+  }
+}
+
+function initLibrary() {
+  const toggle = $('toggleLibrary');
+  const setToggle = () => { toggle.textContent = `${libraryOpen ? '▾' : '▸'}  Library`; };
+  setToggle();
+  onPress(toggle, () => {
+    libraryOpen = !libraryOpen;
+    $('libraryBox').classList.toggle('hidden', !libraryOpen);
+    setToggle();
+    renderLibrary();
+  });
+  onPress($('libSave'), () => {
+    if (library.some((p) => sameState(p.state, state))) { setStatus('This palette is already in the library'); return; }
+    const p = savePalette(state);
+    library = addToLibrary(library, p);
+    storeLibrary();
+    if (!libraryOpen) toggle.click(); else renderLibrary();
+    setStatus(`Saved "${p.name}" to the library`);
+  });
+  // With an empty library, export the current palette so the buttons always do something.
+  const entries = () => (library.length ? library : [savePalette(state)]);
+  onPress($('libAse'), () => exportFile('swatches', library.length ? 'Harmoniee library.ase' : `${safeFileName(swatchGroupName(scheme))}.ase`, 'ase',
+    () => libraryAse(entries().map((p) => ({ name: `Harmoniee · ${p.name}`, state: p.state })))));
+  onPress($('libJson'), () => exportFile('the library', 'Harmoniee library.json', 'json', () => libraryJson(entries())));
+  onPress($('libImport'), async () => {
+    if (!inPhotoshop) { setStatus('Open in Photoshop to import a library'); return; }
+    try {
+      const file = await openTextFile('json');
+      if (!file) { setStatus('Import cancelled'); return; }
+      const incoming = sanitizeLibrary(JSON.parse(file.text));
+      if (!incoming.length) { setStatus(`No Harmoniee palettes found in ${file.name}`); return; }
+      const fresh = incoming.filter((p) => !library.some((q) => sameState(q.state, p.state)));
+      for (const p of [...fresh].reverse()) library = addToLibrary(library, library.some((q) => q.id === p.id) ? { ...p, id: `${p.id}_${Date.now().toString(36)}` } : p);
+      storeLibrary();
+      if (!libraryOpen) toggle.click(); else renderLibrary();
+      setStatus(`Imported ${fresh.length} of ${incoming.length} palettes from ${file.name}${fresh.length < incoming.length ? ' (the rest were already saved)' : ''}`);
+    } catch (e) {
+      setStatus(`Couldn't import: ${(e as Error).message}`);
+    }
+  });
+}
+
+// ---- Scheme check (M5) ----------------------------------------------------------------
+
+let checkOpen = false;
+/** The last canvas read, kept so the result follows scheme changes without reading again. */
+let checkPixels: { data: Uint8Array; components: number; title: string } | null = null;
+let checkResult: SchemeCheck | null = null;
+let checkBuilt = false;
+
+function renderCheck() {
+  if (!checkOpen || !checkPixels) return;
+  checkResult = schemeCheck(checkPixels.data, checkPixels.components, scheme);
+  const r = checkResult;
+  $('checkResult').classList.remove('hidden');
+  if (!checkBuilt) {
+    checkBuilt = true;
+    for (const id of ROLE_IDS) {
+      const p = el('div', ''); p.dataset.role = id; $('checkPlan').appendChild(p);
+      const c = el('div', ''); c.dataset.role = id; $('checkCanvas').appendChild(c);
+    }
+    $('checkCanvas').appendChild(el('div', 'off'));
+    for (let i = 0; i < 10; i++) $('checkValues').appendChild(el('div', ''));
+  }
+  // Plan: 60/30/10 plus slivers; canvas: real shares of the in-scheme part, then off-scheme gray.
+  const planKids = $('checkPlan').children, canvasKids = $('checkCanvas').children;
+  scheme.roles.forEach((role, i) => {
+    const p = planKids[i] as HTMLElement, c = canvasKids[i] as HTMLElement;
+    p.style.backgroundColor = role.hex; p.style.flex = String(BAR_WIDTH[role.id]);
+    const share = r.shares[role.id] * (1 - r.offScheme);
+    c.style.backgroundColor = role.hex; c.style.flex = String(Math.max(0.0001, share * 100));
+    c.style.display = share > 0.004 ? 'flex' : 'none';
+    c.title = `${role.label}: ${Math.round(r.shares[role.id] * 100)}% of the in-scheme canvas`;
+  });
+  const off = canvasKids[ROLE_IDS.length] as HTMLElement;
+  off.style.flex = String(Math.max(0.0001, r.offScheme * 100));
+  off.style.display = r.offScheme > 0.004 ? 'flex' : 'none';
+  off.title = `Off-scheme: ${Math.round(r.offScheme * 100)}%`;
+  $('checkVerdict').textContent = r.verdict;
+  $('checkVerdict').classList.toggle('warn', r.notes.length > 0);
+  $('checkNotes').textContent = r.notes.slice(1, 3).join(' ');
+  const max = Math.max(...r.values, 0.0001);
+  Array.from($('checkValues').children).forEach((b, i) => {
+    const bar = b as HTMLElement;
+    bar.style.height = `${Math.max(1, Math.round((r.values[i] / max) * 24))}px`;
+    bar.style.backgroundColor = grayOf((i + 0.5) / 10);
+  });
+  $('checkValues').title = `Values from dark to light. Range ${r.valueRange.toFixed(2)} L`;
+}
+
+async function runCheck() {
+  if (!inPhotoshop) { setStatus('Open in Photoshop to check a painting'); return; }
+  const doc = activeDoc();
+  if (!doc) { setStatus('Open a document to check it against the scheme'); return; }
+  try {
+    setStatus('Reading the canvas...');
+    const px = await readComposite(256);
+    checkPixels = { data: px.data, components: px.components, title: doc.title };
+    renderCheck();
+    setStatus(`Checked "${doc.title}" (${px.width} × ${px.height} preview). The result follows the scheme as you change it`);
+  } catch (e) {
+    setStatus(`Couldn't read the canvas: ${(e as Error).message}`);
+  }
+}
+
+function initCheck() {
+  const toggle = $('toggleCheck');
+  const setToggle = () => { toggle.textContent = `${checkOpen ? '▾' : '▸'}  Scheme check`; };
+  setToggle();
+  onPress(toggle, () => {
+    checkOpen = !checkOpen;
+    $('checkBox').classList.toggle('hidden', !checkOpen);
+    setToggle();
+    renderCheck();
+  });
+  onPress($('runCheck'), runCheck);
+  // Browser preview only: #expand shows a sample check result for review screenshots.
+  if (!inPhotoshop && typeof location !== 'undefined' && location.hash.startsWith('#expand')) {
+    const sample = schemeFor(state).roles;
+    const parts: [number, number][] = [[0, 480], [1, 260], [2, 200], [3, 30], [4, 30]];
+    const data = new Uint8Array(parts.reduce((n, [, c]) => n + c, 0) * 3);
+    let o = 0;
+    for (const [k, c] of parts) for (let i = 0; i < c; i++) { const v = sample[k].rgb; data[o++] = v.r; data[o++] = v.g; data[o++] = v.b; }
+    checkPixels = { data, components: 3, title: 'preview' };
+  }
 }
 
 // ---- Photoshop actions -------------------------------------------------------------
@@ -725,11 +996,14 @@ function init() {
   onPress($('drawCard'), drawCard);
   varDots = roleDots($('varRoles'), true, (id) => { varFor = id as typeof varFor; renderVariations(); });
   initApply();
+  initExplore();
+  initLibrary();
+  initCheck();
   onDocumentChange(() => { schedulePrintCheck(); renderValueCheck(); });
   initAi();
 
   // Browser preview only: #expand opens every section for review screenshots.
-  if (typeof location !== 'undefined' && location.hash.startsWith('#expand')) { toggle.click(); $('toggleApply').click(); }
+  if (typeof location !== 'undefined' && location.hash.startsWith('#expand')) { toggle.click(); $('toggleApply').click(); $('toggleLibrary').click(); $('toggleCheck').click(); }
   // Browser preview only: #light previews the light Photoshop theme.
   if (typeof location !== 'undefined' && location.hash.includes('light')) document.documentElement.classList.add('light');
   // Browser preview only: #ai opens the AI recolor box.

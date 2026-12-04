@@ -4,9 +4,9 @@ A free color harmony helper for artists. Pick one base color, choose a harmony r
 
 Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan").
 
-## Status: M4 Apply tools (v0.7.0)
+## Status: v1.2.0 plugin release (M5 check and library)
 
-- `packages/color-core` (0.6.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
+- `packages/color-core` (0.7.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
   - OKLCH / OKLab / sRGB / HSL conversions; gamut mapping that lowers chroma at fixed L and h
   - 8 harmony rules (including Accented analogous: base, ±spread and the complement) with relative chroma, five-role scheme with tone contrast and value warnings
   - Value presets: Full range, High key (L 0.6 to 0.95), Low key (L 0.15 to 0.5)
@@ -17,9 +17,14 @@ Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan"
   - Value warnings name the roles they are about (`WARNING_ROLES`); `contrastToClear` finds the smallest tone contrast that clears them
   - Photoshop outputs: `swatchGroupName` / `swatchList`, `encodeAco` / `decodeAco` (.aco swatch files), `paletteCard` (layout for the strip, grid and 60/30/10 cards) and `printShift` (CMYK print check)
   - Apply tools: `gradientStops` (Gradient Map stops by value), `planRecolor` / `recolorLut` / `applyLut` (k-means in OKLab, clusters mapped to roles by area, shading kept, interpolated lookup table)
-  - 143 tests: unit tests plus fast-check property tests over random colors and garbage input
-- `apps/photoshop` (0.7.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, value key (Full range, High key, Low key), value warnings marked on the value strip with a one-click **Fix**, light and dark theme that follows Photoshop's interface brightness, role bar with value strip, variations, click a role to set the brush color, **Add swatch group** (the five roles as one named group in the Swatches panel), **palette card** (Strip, Grid or 60/30/10 card drawn on a new "Harmoniee palette" layer group, one undo step), CMYK print marks on roles that will print duller, **Apply to layers** (role fill layer in Color or Normal mode clipped to the selected layer, Gradient Map from shadow to dominant to accent, Recolor that maps the selected area's colors to the roles on a new masked layer, Value check toggle), variations for the base or any role, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
+  - Check and library: locks (`withLockToggled`), `randomState`, history (`pushHistory`, `historyBack`, `historyForward`), saved palettes (`savePalette`, `sanitizeLibrary`, `libraryJson`), `encodeAse` / `decodeAse`, `schemeCheck` (real role split and value range against 60/30/10)
+  - 161 tests: unit tests plus fast-check property tests over random colors and garbage input
+- `apps/photoshop` (1.2.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, value key (Full range, High key, Low key), value warnings marked on the value strip with a one-click **Fix**, light and dark theme that follows Photoshop's interface brightness, role bar with value strip, variations, click a role to set the brush color, **Add swatch group** (the five roles as one named group in the Swatches panel), **palette card** (Strip, Grid or 60/30/10 card drawn on a new "Harmoniee palette" layer group, one undo step), CMYK print marks on roles that will print duller, **Apply to layers** (role fill layer in Color or Normal mode clipped to the selected layer, Gradient Map from shadow to dominant to accent, Recolor that maps the selected area's colors to the roles on a new masked layer, Value check toggle), variations for the base or any role, **Lock** roles and roll a **Random** palette around them, back and forward through recent palettes, **Scheme check** (reads the canvas and says how close it is to 60/30/10), **Library** of saved palettes with .ase and JSON export and JSON import, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
 - `apps/desktop` (standalone app) comes in M6.
+
+## Install the release
+
+Double-click `Harmoniee-1.2.0.ccx` (build it with `npm run package`; it lands in `apps/photoshop/release/`). Creative Cloud asks to confirm a plugin from outside the Marketplace, then installs it; open it from Plugins > Harmoniee. If Creative Cloud refuses an unsigned file, load the folder with UXP Developer Tool as below.
 
 ## Load the plugin in Photoshop
 
@@ -40,7 +45,20 @@ npm test          # color core unit and property tests
 npm run typecheck
 npm run build     # writes apps/photoshop/dist
 npm run watch     # rebuild on change; use "Reload" in UXP Developer Tool
+npm run package   # build and write apps/photoshop/release/Harmoniee-<version>.ccx
 ```
+
+## M5 checklist (try in Photoshop)
+
+The manifest changed (file access for export and import), so **Unload** and **Load** in UXP Developer Tool instead of Reload.
+
+- [ ] **Lock** a role (click its dot under the value strip), then **Random** a few times: the locked color stays, the rest changes. Lock the dominant: every random palette is built around it
+- [ ] **‹ ›** step back and forward through the last palettes, including ones from Random and loaded from the library
+- [ ] **Scheme check > Check canvas** on a painting: the Canvas bar shows the real split, the verdict names the biggest problem (or "Close to plan"), and changing the scheme updates the result without reading again
+- [ ] **Library > Save** a few palettes, Reload the plugin: they are still there. Click one to load it, ✕ removes it
+- [ ] **.ase** asks where to save; the file opens in Illustrator (Swatches > Open Swatch Library > Other Library) with one group per palette
+- [ ] **JSON** export, then **Import** the same file: nothing is duplicated; import into a fresh library brings every palette back
+- [ ] **Release**: double-click `Harmoniee-1.2.0.ccx` with the developer version unloaded; Creative Cloud installs it and the panel opens from Plugins > Harmoniee
 
 ## M4 checklist (try in Photoshop)
 
