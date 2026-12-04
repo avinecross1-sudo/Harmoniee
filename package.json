@@ -1,7 +1,7 @@
 {
   "name": "harmoniee",
   "private": true,
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "Color harmony helper for Photoshop (UXP plugin) and a standalone app",
   "workspaces": [
     "packages/*",
@@ -9,10 +9,12 @@
   ],
   "scripts": {
     "test": "npm run test -w @harmoniee/color-core",
-    "typecheck": "tsc -p packages/color-core && tsc -p apps/photoshop",
+    "typecheck": "tsc -p packages/color-core && tsc -p apps/photoshop && tsc -p apps/desktop",
     "build": "npm run build -w @harmoniee/photoshop",
     "watch": "npm run watch -w @harmoniee/photoshop",
-    "package": "npm run build -w @harmoniee/photoshop && npm run package -w @harmoniee/photoshop"
+    "package": "npm run build -w @harmoniee/photoshop && npm run package -w @harmoniee/photoshop",
+    "build:desktop": "npm run build -w @harmoniee/desktop",
+    "app": "npm run app -w @harmoniee/desktop"
   },
   "devDependencies": {
     "esbuild": "^0.24.0",

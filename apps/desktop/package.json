@@ -1,0 +1,20 @@
+{
+  "name": "@harmoniee/desktop",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "tauri": "tauri",
+    "app": "node build.mjs && tauri build",
+    "app:windows-gnu": "node build.mjs && tauri build --target x86_64-pc-windows-gnu --bundles nsis",
+    "icons": "node scripts/make-icon.mjs && tauri icon .cache/icon-1024.png"
+  },
+  "dependencies": {
+    "@harmoniee/color-core": "*"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

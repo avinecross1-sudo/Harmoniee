@@ -4,9 +4,9 @@ A free color harmony helper for artists. Pick one base color, choose a harmony r
 
 Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan").
 
-## Status: v1.2.0 plugin release (M5 check and library)
+## Status: v2.0.0 standalone app (M6) on top of the v1.2.0 plugin
 
-- `packages/color-core` (0.7.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
+- `packages/color-core` (0.8.0): the color engine. Pure TypeScript, no Photoshop code, shared by the panel and the future standalone app.
   - OKLCH / OKLab / sRGB / HSL conversions; gamut mapping that lowers chroma at fixed L and h
   - 8 harmony rules (including Accented analogous: base, ±spread and the complement) with relative chroma, five-role scheme with tone contrast and value warnings
   - Value presets: Full range, High key (L 0.6 to 0.95), Low key (L 0.15 to 0.5)
@@ -18,9 +18,10 @@ Plan: see the project plan doc ("Harmoniee: Photoshop color harmony plugin plan"
   - Photoshop outputs: `swatchGroupName` / `swatchList`, `encodeAco` / `decodeAco` (.aco swatch files), `paletteCard` (layout for the strip, grid and 60/30/10 cards) and `printShift` (CMYK print check)
   - Apply tools: `gradientStops` (Gradient Map stops by value), `planRecolor` / `recolorLut` / `applyLut` (k-means in OKLab, clusters mapped to roles by area, shading kept, interpolated lookup table)
   - Check and library: locks (`withLockToggled`), `randomState`, history (`pushHistory`, `historyBack`, `historyForward`), saved palettes (`savePalette`, `sanitizeLibrary`, `libraryJson`), `encodeAse` / `decodeAse`, `schemeCheck` (real role split and value range against 60/30/10)
-  - 161 tests: unit tests plus fast-check property tests over random colors and garbage input
+  - Standalone exports: `encodeGpl` / `decodeGpl` (Krita, GIMP, Inkscape), `encodeProcreate` (.swatches), `paletteCss`, `exportScheme`, `EXPORT_FORMATS`
+  - 169 tests: unit tests plus fast-check property tests over random colors and garbage input
 - `apps/photoshop` (1.2.0): UXP panel (manifest v5, Photoshop 2024 / v25+). Disc wheel with lightness bar (drag a partner handle to change the spread, or to turn the scheme for fixed rules), rule and tone contrast, value key (Full range, High key, Low key), value warnings marked on the value strip with a one-click **Fix**, light and dark theme that follows Photoshop's interface brightness, role bar with value strip, variations, click a role to set the brush color, **Add swatch group** (the five roles as one named group in the Swatches panel), **palette card** (Strip, Grid or 60/30/10 card drawn on a new "Harmoniee palette" layer group, one undo step), CMYK print marks on roles that will print duller, **Apply to layers** (role fill layer in Color or Normal mode clipped to the selected layer, Gradient Map from shadow to dominant to accent, Recolor that maps the selected area's colors to the roles on a new masked layer, Value check toggle), variations for the base or any role, **Lock** roles and roll a **Random** palette around them, back and forward through recent palettes, **Scheme check** (reads the canvas and says how close it is to 60/30/10), **Library** of saved palettes with .ase and JSON export and JSON import, **Extract for AI** (copies the scheme as a recolor prompt for Illustrator Generative Recolor, Photoshop Generative Fill or Firefly, or as a hex list or JSON), follow brush color changes. The color field accepts any of the formats above.
-- `apps/desktop` (standalone app) comes in M6.
+- `apps/desktop` (2.0.0): standalone app for older Photoshop versions (CS6, CC) and other programs, built with Tauri 2 for Windows and macOS. It runs the same panel code as the plugin (`apps/photoshop/src/main.ts`); the build swaps `extras.ts` for the desktop host. Instead of talking to Photoshop it has a **screen eyedropper** (Pick, then Space over any pixel, with a live loupe; or **Ctrl+Alt+H** / **⌘⌥H** over a pixel from any program), click a role to **copy its hex**, **Export** to .aco (any Photoshop, CS6 included), .ase, .gpl (Krita, GIMP), .swatches (Procreate), PNG palette card, CSS and JSON, **compact mode** (a small always-on-top window with just the scheme bar and value strip), **Scheme check** on a picture of the painting, the library with .ase and JSON export and JSON import, and Extract for AI. The same `dist/` folder also works as a free web page (eyedropper in Chrome and Edge only).
 
 ## Install the release
 
@@ -35,6 +36,14 @@ Double-click `Harmoniee-1.2.0.ccx` (build it with `npm run package`; it lands in
 
 The ready-built panel is in `apps/photoshop/dist`, so you can load it without building.
 
+## Run the standalone app
+
+- **Windows**: run `Harmoniee_2.0.0_x64-setup.exe`. It installs for your user only (no admin prompt) and adds Harmoniee to the Start menu. Windows SmartScreen may warn about an unknown publisher because the file isn't signed: **More info > Run anyway**. Or unzip `Harmoniee-2.0.0-windows-portable.zip` and run `harmoniee.exe` (keep `WebView2Loader.dll` next to it). Needs the WebView2 runtime, which Windows 10 and 11 already have.
+- **macOS**: the "Desktop app" GitHub Actions workflow builds a universal .dmg (run it from the Actions tab). The first time, right-click the app > Open, and allow Harmoniee under System Settings > Privacy & Security > Screen Recording so the eyedropper can read the screen.
+- **Web page**: `npm run build:desktop`, then serve `apps/desktop/dist` (for example `npx serve apps/desktop/dist`).
+
+Build the app yourself (needs Rust and the Tauri prerequisites for your system): `npm run app`. The Windows installer above was cross-built on Linux with `npm run app:windows-gnu -w @harmoniee/desktop` (needs mingw-w64 and NSIS).
+
 ## Build from source
 
 Requires Node 18+.
@@ -46,7 +55,23 @@ npm run typecheck
 npm run build     # writes apps/photoshop/dist
 npm run watch     # rebuild on change; use "Reload" in UXP Developer Tool
 npm run package   # build and write apps/photoshop/release/Harmoniee-<version>.ccx
+npm run build:desktop  # writes apps/desktop/dist (the standalone app's page)
+npm run app       # build the standalone app installer for this system
 ```
+
+## M6 checklist (try the standalone app)
+
+- [ ] The app opens at panel size and follows Windows' light or dark mode (Settings > Personalization > Colors)
+- [ ] **Pick**, move the pointer over a painting in another program: the loupe and hex follow it. **Space** takes the color as the base, **Esc** cancels. Clicking the pixel also takes it
+- [ ] On a high-DPI screen (125% or 150% scaling) and on a second monitor, the picked hex matches the pixel (compare with Photoshop's eyedropper or a known swatch)
+- [ ] With another program in front, hover a pixel and press **Ctrl+Alt+H**: the base changes without switching windows
+- [ ] Click a role in the bar: its hex is on the clipboard (paste it into CS6's Color Picker hex field)
+- [ ] **Export > .aco**, then in Photoshop CS6 or CC: Swatches panel menu > Load Swatches: five named swatches appear
+- [ ] **.gpl** in Krita (Settings > Manage Resources > Import, or drop into the palette docker) and GIMP (Palettes > Import); **.ase** in Illustrator; **.swatches** opens in Procreate
+- [ ] **Save PNG** in each card style: the picture has readable labels
+- [ ] The **compact** button (next to Pick) shrinks to a small window that stays on top of other programs; pressing it again brings the full window back at its old size
+- [ ] **Scheme check > Open image** on an exported JPG or PNG of a painting gives the same kind of verdict as the plugin
+- [ ] **Library** save, Reload (close and reopen the app): the palettes are still there; JSON export and import work
 
 ## M5 checklist (try in Photoshop)
 

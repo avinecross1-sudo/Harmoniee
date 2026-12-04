@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Harmoniee</title>
+  <link rel="icon" href="icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="desktop.css" />
+</head>
+<body>
+<div id="scroller">
+
+  <!--
+    Standalone app (M6): the Photoshop panel's markup with the Photoshop-only
+    parts hidden (brush following, Apply to layers) and the app's own parts
+    added (eyedropper loupe, compact mode, export formats). The panel code
+    relabels shared buttons (From brush > Pick, Draw > Save PNG, ...).
+  -->
+
+  <!-- Base color -->
+  <header class="base">
+    <div id="baseChip" class="baseChip" title="Base color"></div>
+    <div class="baseText">
+      <div id="hexField" class="hexField" title="Click to type a color: hex, rgb(), hsl() or oklch()">
+        <span id="hexText"></span>
+        <input id="hexInput" class="hexInput hidden" type="text" maxlength="48" spellcheck="false" />
+      </div>
+      <div id="roOklch" class="readout"></div>
+    </div>
+    <div id="fromFg" class="btn pill" role="button" tabindex="0">Pick</div>
+    <div id="compactToggle" class="btn icon compactBtn" role="button" tabindex="0" title="Small window that stays on top">&#x29C9;</div>
+  </header>
+  <div class="hidden"><sp-checkbox id="followFg"></sp-checkbox></div>
+
+  <!-- Eyedropper: live loupe around the pointer while picking -->
+  <div id="pickBox" class="pickBox hidden">
+    <canvas id="loupe" class="loupe" width="88" height="88"></canvas>
+    <div class="pickText">
+      <div class="pickTop"><span id="pickChip" class="pickChip"></span><span id="pickHex" class="pickHex"></span></div>
+      <div class="pickHint">Space or Enter takes it, Esc cancels. Clicking the pixel also works, but the click reaches that program too.</div>
+    </div>
+  </div>
+
+  <!-- Wheel -->
+  <div class="wheelWrap"><div id="wheel" class="wheel"></div></div>
+  <div id="lightBar" class="lightBar" title="Lightness"></div>
+
+  <!-- Rule controls -->
+  <div class="field">
+    <select id="ruleSelect"></select>
+  </div>
+  <!-- Spread has no slider: drag a partner handle on the wheel. -->
+  <div class="field slider">
+    <span class="lbl">Contrast</span>
+    <input id="contrastInput" type="range" min="0" max="100" step="1" value="28" />
+    <span id="contrastVal" class="val"></span>
+  </div>
+  <!-- Value key: which lightness range the whole scheme uses -->
+  <div class="field keyRow" title="Value key: Full range uses lights and darks, High key keeps every role light, Low key keeps every role dark">
+    <span class="lbl">Value</span>
+    <div id="valueKeys" class="seg"></div>
+  </div>
+
+  <!-- The scheme in proportion: color on top, value (grayscale) underneath -->
+  <div class="mix">
+    <div id="mixColor" class="mixColor"></div>
+    <div id="mixValue" class="mixValue"></div>
+  </div>
+  <div class="hintRow">
+    <div id="hint" class="hint"></div>
+    <div id="fixWarning" class="fix hidden" role="button" tabindex="0" title="Raise tone contrast just enough to clear the warning">Fix</div>
+  </div>
+
+  <!-- Explore: lock roles, roll a random palette around them, step through history -->
+  <div class="field keyRow exploreRow">
+    <span class="lbl" title="Locked roles keep their color while everything else changes">Lock</span>
+    <div id="lockDots" class="dots"></div>
+    <div id="histBack" class="btn icon" role="button" tabindex="0" title="Previous palette">‹</div>
+    <div id="histFwd" class="btn icon" role="button" tabindex="0" title="Next palette">›</div>
+    <div id="randomize" class="btn pill" role="button" tabindex="0" title="A random palette that keeps the locked roles">Random</div>
+  </div>
+
+
+  <!-- Variations -->
+  <div id="toggleVariations" class="disclosure" role="button" tabindex="0"></div>
+  <div id="varBox" class="hidden">
+    <div id="varRoles" class="dots" title="Show variations for the base or one role"></div>
+    <div id="variations"></div>
+  </div>
+
+  <!-- Apply to layers needs Photoshop; kept hidden so the shared code finds its elements -->
+  <div class="hidden">
+  <div id="toggleApply" class="disclosure" role="button" tabindex="0"></div>
+  <div id="applyBox" class="applyBox hidden">
+    <div class="field keyRow">
+      <span class="lbl">Fill</span>
+      <div id="applyRoles" class="dots"></div>
+      <span id="fillLabel" class="fillLabel"></span>
+    </div>
+    <div class="field keyRow">
+      <span class="lbl">Blend</span>
+      <div id="blendModes" class="seg"></div>
+      <div id="addFill" class="btn pill" role="button" tabindex="0" title="Solid Color fill layer clipped to the selected layer">Add fill</div>
+    </div>
+    <div class="applyBtns">
+      <div id="gradientMap" class="btn pill" role="button" tabindex="0" title="Gradient Map adjustment: shadow to dominant to accent by value">Gradient map</div>
+      <div id="recolor" class="btn pill" role="button" tabindex="0" title="Map the selected area's colors to the scheme's roles, on a new layer">Recolor</div>
+      <div id="valueCheck" class="btn pill" role="button" tabindex="0" title="Toggle a Black &amp; White layer at the top to check values">Value check</div>
+    </div>
+  </div>
+  </div>
+
+  <!-- Scheme check: how close the painting is to 60/30/10 -->
+  <div id="toggleCheck" class="disclosure" role="button" tabindex="0"></div>
+  <div id="checkBox" class="hidden">
+    <div class="field keyRow">
+      <div id="runCheck" class="btn pill" role="button" tabindex="0" title="Open a picture of your painting and compare it with the scheme">Open image</div>
+      <span id="checkHint" class="checkHint">Compares a picture of your painting with the plan</span>
+    </div>
+    <div id="checkResult" class="checkResult hidden">
+      <div class="checkRow"><span class="lbl">Plan</span><div id="checkPlan" class="checkBar"></div></div>
+      <div class="checkRow"><span class="lbl">Canvas</span><div id="checkCanvas" class="checkBar"></div></div>
+      <div id="checkVerdict" class="checkVerdict"></div>
+      <div id="checkNotes" class="checkNotes"></div>
+      <div class="checkRow"><span class="lbl">Values</span><div id="checkValues" class="checkValues"></div></div>
+    </div>
+  </div>
+
+  <!-- Library: saved palettes, .ase and JSON export -->
+  <div id="toggleLibrary" class="disclosure" role="button" tabindex="0"></div>
+  <div id="libraryBox" class="hidden">
+    <div class="libBtns">
+      <div id="libSave" class="btn pill" role="button" tabindex="0" title="Save the current palette to the library">Save</div>
+      <div id="libAse" class="btn pill" role="button" tabindex="0" title="Export the library as .ase swatches (Illustrator, InDesign, Photoshop)">.ase</div>
+      <div id="libJson" class="btn pill" role="button" tabindex="0" title="Export the library as JSON (can be imported again)">JSON</div>
+      <div id="libImport" class="btn pill" role="button" tabindex="0" title="Import palettes from a Harmoniee JSON file">Import</div>
+      <span id="libCount" class="libCount"></span>
+    </div>
+    <div id="libList" class="libList"></div>
+    <div id="libEmpty" class="libEmpty">No saved palettes yet. Save keeps the current one here, across files and sessions.</div>
+  </div>
+
+  <!-- Palette card: drawn on the canvas as its own layer group -->
+  <div id="cardRow" class="field keyRow cardRow" title="Save a labeled palette card as a picture">
+    <span class="lbl">Card</span>
+    <div id="cardStyles" class="seg"></div>
+    <div id="drawCard" class="btn pill" role="button" tabindex="0">Save PNG</div>
+  </div>
+
+  <div class="actions">
+    <div id="addSwatches" class="btn primary" role="button" tabindex="0" title="Save the scheme as a swatch file for your painting program">Export</div>
+    <div id="extractPalette" class="btn primary" role="button" tabindex="0" title="Copy the scheme as a prompt or color list for AI recolor tools">Extract for AI</div>
+  </div>
+
+  <!-- Export: the scheme as a file for other programs -->
+  <div id="exportBox" class="exportBox hidden">
+    <div class="aiHead">
+      <span class="lbl">Save as</span>
+      <div id="exportClose" class="aiClose" role="button" tabindex="0" title="Hide">&#x2715;</div>
+    </div>
+    <div id="exportFormats" class="exportFormats"></div>
+    <div class="aiHint">.aco opens in any Photoshop, CS6 included (Swatches menu &gt; Load Swatches). .gpl goes in Krita's or GIMP's palette list; .swatches opens in Procreate.</div>
+  </div>
+
+  <!-- AI recolor: the scheme as text for Generative Recolor, Generative Fill, Firefly -->
+  <div id="aiBox" class="aiBox hidden">
+    <div class="aiHead">
+      <div id="aiFormats" class="seg"></div>
+      <div id="aiClose" class="aiClose" role="button" tabindex="0" title="Hide">✕</div>
+    </div>
+    <div id="aiText" class="aiText"></div>
+    <div class="aiFoot">
+      <div id="aiCopy" class="btn pill" role="button" tabindex="0">Copy</div>
+      <div id="aiHint" class="aiHint"></div>
+    </div>
+  </div>
+  <div id="status" class="status"></div>
+
+</div>
+<script src="index.js"></script>
+</body>
+</html>

@@ -7,6 +7,7 @@ import {
   ValueKey, WARNING_ROLES, WARNING_TEXT, contrastToClear, lchToDisplayRgb, paletteText, parseColor,
   rgbToHex, rgbToOklch, sanitizeState, scale, schemeFor, shades, tints, tones, withBase, withContrast,
   withHueChroma, withLightness, withPartnerDrag, withRule, withValueKey,
+  EXPORT_FORMATS, ExportFormat, exportScheme,
 } from '@harmoniee/color-core';
 import {
   openTextFile, readComposite, saveFile,
@@ -14,6 +15,7 @@ import {
   valueCheckOn, cmykRoundTrip, drawPaletteCard, getForeground, inPhotoshop, onDocumentChange,
   onForegroundChange, setForeground,
 } from './ps';
+import { extras, sampleCenter } from './extras';
 import { initTheme } from './theme';
 import { Wheel } from './wheel';
 
@@ -167,12 +169,13 @@ function buildBand(role: Role, i: number, count: number): Band {
   bar.addEventListener('click', async () => {
     const r = current();
     await pickColor(r.rgb, r.label);
-    await copyHex(r.hex, r.label);
+    // The standalone app's pickColor already copies; the plugin also sets the brush.
+    if (!extras) await copyHex(r.hex, r.label);
   });
   hover(bar, () => {
     const r = current();
     const print = printShifts[i] ? ` Prints as ${printShifts[i]} in CMYK.` : '';
-    return `${r.label}${r.share ? ` ${shareText(r)}` : ''}  ${r.hex}. ${r.hint}.${print} Click to use as brush and copy.`;
+    return `${r.label}${r.share ? ` ${shareText(r)}` : ''}  ${r.hex}. ${r.hint}.${print} ${extras ? 'Click to copy the hex.' : 'Click to use as brush and copy.'}`;
   });
   const mark = el('span', 'printMark hidden');
   mark.title = 'Shifts in CMYK print';
@@ -192,8 +195,24 @@ async function copyText(text: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const clip: any = typeof navigator !== 'undefined' ? navigator.clipboard : null;
   if (clip?.setContent) await clip.setContent({ 'text/plain': text }); // UXP
-  else if (clip?.writeText) await clip.writeText(text); // browser preview
-  else throw new Error('clipboard unavailable');
+  else if (clip?.writeText) {
+    // Browser and standalone app; some webviews refuse without focus, so fall back.
+    try { await clip.writeText(text); } catch (e) { if (!legacyCopy(text)) throw e; }
+  } else if (!legacyCopy(text)) throw new Error('clipboard unavailable');
+}
+
+/** Clipboard fallback for webviews without navigator.clipboard. */
+function legacyCopy(text: string): boolean {
+  if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false;
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  return ok;
 }
 
 async function copyHex(hex: string, label: string) {
@@ -526,10 +545,11 @@ function loadPalette(p: SavedPalette) {
   setStatus(`Loaded "${p.name}". Back (‹) returns to the previous palette`);
 }
 
-async function exportFile(what: string, name: string, ext: string, content: () => Uint8Array | string) {
-  if (!inPhotoshop) { setStatus(`Open in Photoshop to export ${what}`); return; }
+async function exportFile(what: string, name: string, ext: string, content: () => Uint8Array | string | Promise<Uint8Array | string>) {
+  if (!inPhotoshop && !extras) { setStatus(`Open in Photoshop to export ${what}`); return; }
   try {
-    const saved = await saveFile(name, ext, content());
+    const data = await content();
+    const saved = extras ? await extras.saveFile(name, ext, data) : await saveFile(name, ext, data);
     setStatus(saved ? `Saved ${saved}` : 'Export cancelled');
   } catch (e) {
     setStatus(`Couldn't export ${what}: ${(e as Error).message}`);
@@ -560,9 +580,9 @@ function initLibrary() {
     () => libraryAse(entries().map((p) => ({ name: `Harmoniee · ${p.name}`, state: p.state })))));
   onPress($('libJson'), () => exportFile('the library', 'Harmoniee library.json', 'json', () => libraryJson(entries())));
   onPress($('libImport'), async () => {
-    if (!inPhotoshop) { setStatus('Open in Photoshop to import a library'); return; }
+    if (!inPhotoshop && !extras) { setStatus('Open in Photoshop to import a library'); return; }
     try {
-      const file = await openTextFile('json');
+      const file = extras ? await openTextExtras(['json'], 'Harmoniee library') : await openTextFile('json');
       if (!file) { setStatus('Import cancelled'); return; }
       const incoming = sanitizeLibrary(JSON.parse(file.text));
       if (!incoming.length) { setStatus(`No Harmoniee palettes found in ${file.name}`); return; }
@@ -626,6 +646,7 @@ function renderCheck() {
 }
 
 async function runCheck() {
+  if (extras) { await runImageCheck(); return; }
   if (!inPhotoshop) { setStatus('Open in Photoshop to check a painting'); return; }
   const doc = activeDoc();
   if (!doc) { setStatus('Open a document to check it against the scheme'); return; }
@@ -665,6 +686,7 @@ function initCheck() {
 // ---- Photoshop actions -------------------------------------------------------------
 
 async function pickColor(rgb: RGB, label: string) {
+  if (extras) { await copyHex(rgbToHex(rgb), label); return; }
   if (!inPhotoshop) { setStatus(`${rgbToHex(rgb)} (preview, not in Photoshop)`); return; }
   try {
     suppressFollowUntil = Date.now() + 800;
@@ -684,6 +706,7 @@ function baseFromForeground(announce: boolean) {
 }
 
 async function addAllSwatches() {
+  if (extras) { setExportOpen(!exportOpen); return; }
   if (!inPhotoshop) { setStatus('Open in Photoshop to add swatches'); return; }
   const group = swatchGroupName(scheme);
   const list = swatchList(scheme);
@@ -721,6 +744,7 @@ function cardBlocker(): string | null {
 
 let drawing = false;
 async function drawCard() {
+  if (extras) { await exportFile('the palette card', `${safeFileName(swatchGroupName(scheme))}.png`, 'png', cardPng); return; }
   const blocked = cardBlocker();
   if (blocked) { setStatus(blocked); return; }
   if (drawing) return;
@@ -866,6 +890,245 @@ function initApply() {
   onPress($('valueCheck'), applyValueCheck);
 }
 
+// ---- Standalone app (M6): eyedropper, exports, image check, compact mode ------------------
+// Only runs when `extras` is set (the desktop app or the web page), never in Photoshop.
+
+let exportOpen = false;
+
+function setExportOpen(open: boolean) {
+  exportOpen = open;
+  $('exportBox').classList.toggle('hidden', !open);
+  $('addSwatches').classList.toggle('on', open);
+  if (open) $('exportBox').scrollIntoView?.({ block: 'nearest' });
+}
+
+/** Bytes for one export format of the current scheme. */
+async function exportContent(f: ExportFormat): Promise<Uint8Array | string> {
+  if (f === 'png') return cardPng();
+  if (f === 'ase') return libraryAse([{ name: swatchGroupName(scheme), state }]);
+  if (f === 'json') return libraryJson([savePalette(state)]);
+  return exportScheme(scheme, f);
+}
+
+function exportScheme1(f: ExportFormat) {
+  const info = EXPORT_FORMATS.find((x) => x.id === f)!;
+  return exportFile(info.label, `${safeFileName(swatchGroupName(scheme))}.${info.ext}`, info.ext, () => exportContent(f));
+}
+
+/** The palette card as a PNG, in the style picked on the Card row, about 1200 px wide. */
+async function cardPng(): Promise<Uint8Array> {
+  const card = paletteCard(scheme, cardStyle, 3000, 3000);
+  const canvas = document.createElement('canvas');
+  canvas.width = card.w;
+  canvas.height = card.h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('drawing is not available');
+  for (const r of card.rects) {
+    ctx.fillStyle = rgbToHex(r.rgb);
+    ctx.fillRect(r.x - card.x, r.y - card.y, r.w, r.h);
+  }
+  ctx.textBaseline = 'top';
+  for (const l of card.labels) {
+    ctx.fillStyle = rgbToHex(l.rgb);
+    // Label size is the letter height; a font's capitals are about 0.72 em.
+    ctx.font = `600 ${Math.round(l.size / 0.72)}px 'Segoe UI', system-ui, sans-serif`;
+    ctx.fillText(l.text, l.x - card.x, l.y - card.y);
+  }
+  const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('the picture could not be encoded');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function openTextExtras(exts: string[], label: string): Promise<{ name: string; text: string } | null> {
+  const f = await extras!.openFile(exts, label);
+  return f ? { name: f.name, text: new TextDecoder().decode(f.bytes) } : null;
+}
+
+/** Scheme check on a picture of the painting: decoded and shrunk to 256 px, like the plugin's canvas read. */
+async function runImageCheck() {
+  try {
+    const f = await extras!.openFile(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'], 'Images');
+    if (!f) { setStatus('Check cancelled'); return; }
+    setStatus(`Reading ${f.name}...`);
+    const bitmap = await createImageBitmap(new Blob([f.bytes as BlobPart]));
+    const k = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * k)), h = Math.max(1, Math.round(bitmap.height * k));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    const rgba = ctx.getImageData(0, 0, w, h).data;
+    // Drop transparent pixels so a cut-out's empty background doesn't count.
+    const rgb: number[] = [];
+    for (let i = 0; i < rgba.length; i += 4) if (rgba[i + 3] > 127) rgb.push(rgba[i], rgba[i + 1], rgba[i + 2]);
+    if (!rgb.length) { setStatus(`${f.name} is fully transparent`); return; }
+    checkPixels = { data: Uint8Array.from(rgb), components: 3, title: f.name };
+    renderCheck();
+    setStatus(`Checked ${f.name}. The result follows the scheme as you change it`);
+  } catch (e) {
+    setStatus(`Couldn't read that image: ${(e as Error).message}`);
+  }
+}
+
+// Eyedropper: the desktop app samples the screen live around the pointer; Space,
+// Enter or clicking in another window takes the color, Esc cancels. The web page
+// uses the browser's own eyedropper where there is one (Chrome, Edge).
+
+const LOUPE = 11;
+let picking = false;
+let pickTimer: ReturnType<typeof setTimeout> | null = null;
+let lastSample: RGB | null = null;
+
+function drawLoupe(s: { size: number; px: number; py: number; rgb: ArrayLike<number> }) {
+  const canvas = $<HTMLCanvasElement>('loupe');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const cell = canvas.width / s.size;
+  for (let y = 0; y < s.size; y++) {
+    for (let x = 0; x < s.size; x++) {
+      const i = (y * s.size + x) * 3;
+      ctx.fillStyle = `rgb(${s.rgb[i]},${s.rgb[i + 1]},${s.rgb[i + 2]})`;
+      ctx.fillRect(x * cell, y * cell, Math.ceil(cell), Math.ceil(cell));
+    }
+  }
+  const c = sampleCenter(s);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = rgbToOklch(c).l > 0.6 ? '#000' : '#fff';
+  ctx.strokeRect(s.px * cell + 1, s.py * cell + 1, cell - 2, cell - 2);
+}
+
+async function pollPick() {
+  if (!picking || !extras?.sampleScreen) return;
+  try {
+    const s = await extras.sampleScreen(LOUPE);
+    if (!picking) return;
+    lastSample = sampleCenter(s);
+    drawLoupe(s);
+    const hex = rgbToHex(lastSample);
+    $('pickHex').textContent = hex;
+    $('pickChip').style.backgroundColor = hex;
+    pickTimer = setTimeout(pollPick, 40);
+  } catch (e) {
+    endPick(null);
+    const mac = /Mac/i.test(navigator.platform);
+    setStatus(`Couldn't read the screen: ${(e as Error).message}${mac ? '. Allow Harmoniee in System Settings > Privacy & Security > Screen Recording, then reopen it' : ''}`);
+  }
+}
+
+async function startPick() {
+  if (!extras) return;
+  if (extras.systemEyedropper) {
+    setStatus('Click any pixel on the screen. Esc cancels');
+    const rgb = await extras.systemEyedropper();
+    if (rgb) takePicked(rgb, 'Picked');
+    else setStatus('Pick cancelled');
+    return;
+  }
+  if (!extras.sampleScreen) { setStatus('This browser has no eyedropper. Use Chrome or Edge, or the desktop app'); return; }
+  if (picking) { endPick(null); setStatus('Pick cancelled'); return; }
+  picking = true;
+  lastSample = null;
+  $('pickBox').classList.remove('hidden');
+  $('fromFg').classList.add('on');
+  setStatus(`Point at any pixel on screen, then press Space (or click it). Esc cancels.${extras.pickShortcut ? ` Any time: ${extras.pickShortcut} picks under the pointer` : ''}`);
+  pollPick();
+}
+
+function takePicked(rgb: RGB, how: string) {
+  state = withBase(state, rgbToOklch(rgb));
+  scheduleUpdate();
+  setStatus(`${how} ${rgbToHex(rgb)} as the base`);
+}
+
+function endPick(take: RGB | null) {
+  if (!picking) return;
+  picking = false;
+  if (pickTimer) clearTimeout(pickTimer);
+  pickTimer = null;
+  $('pickBox').classList.add('hidden');
+  $('fromFg').classList.remove('on');
+  if (take) takePicked(take, 'Picked');
+}
+
+// Compact mode: only the base, the scheme bar and the value strip, in a small
+// window that stays on top of the painting program.
+let compact = false;
+
+async function setCompact(on: boolean) {
+  if (!extras?.setCompact) return;
+  compact = on;
+  document.documentElement.classList.toggle('compact', on);
+  $('compactToggle').classList.toggle('on', on);
+  $('compactToggle').title = on ? 'Back to the full window' : 'Small window that stays on top';
+  try {
+    // Height of what compact mode keeps: down to the status line, plus the bottom padding.
+    const box = $('scroller');
+    box.scrollTop = 0;
+    const height = on ? Math.ceil($('status').getBoundingClientRect().bottom - box.getBoundingClientRect().top) + 8 : 0;
+    await extras.setCompact(on, on ? { width: 300, height } : null);
+  } catch (e) {
+    setStatus(`Couldn't change the window: ${(e as Error).message}`);
+  }
+}
+
+function initStandalone() {
+  const x = extras!;
+  const root = document.documentElement;
+  root.classList.add('standalone', x.kind);
+  // Follow the system's light or dark mode (the plugin follows Photoshop's instead).
+  if (typeof matchMedia === 'function' && !location.hash.includes('light')) {
+    const mq = matchMedia('(prefers-color-scheme: light)');
+    const applyTheme = () => { root.classList.toggle('light', mq.matches); root.classList.toggle('dark', !mq.matches); };
+    applyTheme();
+    mq.addEventListener?.('change', applyTheme);
+  }
+  // Header button: the eyedropper instead of "From brush".
+  const pick = $('fromFg');
+  pick.textContent = 'Pick';
+  pick.title = x.sampleScreen || x.systemEyedropper
+    ? `Pick a color anywhere on screen${x.pickShortcut ? ` (or press ${x.pickShortcut} over it, from any program)` : ''}`
+    : 'Needs Chrome, Edge or the desktop app';
+  if (!x.sampleScreen && !x.systemEyedropper) pick.classList.add('disabled');
+
+  // Swatch group becomes Export; Draw becomes Save PNG; Check canvas opens a picture.
+  $('addSwatches').textContent = 'Export';
+  $('addSwatches').title = 'Save the scheme as a swatch file for your painting program';
+  $('drawCard').textContent = 'Save PNG';
+  $('cardRow').title = 'Save a labeled palette card as a picture';
+  $('runCheck').textContent = 'Open image';
+  $('checkHint').textContent = 'Compares a picture of your painting with the plan';
+  $('libAse').title = 'Export the library as .ase swatches (Illustrator, InDesign, Photoshop, Affinity)';
+
+  const list = $('exportFormats');
+  for (const f of EXPORT_FORMATS) {
+    const chip = el('div', 'btn pill', f.label);
+    chip.setAttribute('role', 'button');
+    chip.tabIndex = 0;
+    chip.title = f.hint;
+    onPress(chip, () => exportScheme1(f.id));
+    list.appendChild(chip);
+  }
+  onPress($('exportClose'), () => setExportOpen(false));
+
+  if (x.setCompact) onPress($('compactToggle'), () => setCompact(!compact));
+  else $('compactToggle').classList.add('hidden');
+
+  // Capture phase, so Space doesn't also press the focused Pick button and restart picking.
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (!picking) return;
+    const take = e.key === ' ' || e.key === 'Enter', cancel = e.key === 'Escape';
+    if (!take && !cancel) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (take) endPick(lastSample);
+    else { endPick(null); setStatus('Pick cancelled'); }
+  }, true);
+  // Clicking a pixel in another window moves focus there: take what was under the pointer.
+  window.addEventListener('blur', () => { if (picking && lastSample) endPick(lastSample); });
+
+  x.onGlobalPick((rgb) => takePicked(rgb, `${x.pickShortcut}: picked`), (msg) => setStatus(`Couldn't pick: ${msg}`));
+}
+
 // ---- Wiring ------------------------------------------------------------------------
 
 /** Click or Enter/Space on a plain element used as a button. */
@@ -962,7 +1225,7 @@ function init() {
   });
   hexInput.addEventListener('blur', () => endEdit(true));
 
-  onPress($('fromFg'), () => baseFromForeground(true));
+  onPress($('fromFg'), () => (extras ? startPick() : baseFromForeground(true)));
   const follow = followCheckbox();
   follow.checked = state.follow;
   follow.addEventListener('change', () => { state = { ...state, follow: !!follow.checked }; saveState(); });
@@ -1001,16 +1264,18 @@ function init() {
   initCheck();
   onDocumentChange(() => { schedulePrintCheck(); renderValueCheck(); });
   initAi();
+  if (extras) initStandalone();
 
-  // Browser preview only: #expand opens every section for review screenshots.
-  if (typeof location !== 'undefined' && location.hash.startsWith('#expand')) { toggle.click(); $('toggleApply').click(); $('toggleLibrary').click(); $('toggleCheck').click(); }
   // Browser preview only: #light previews the light Photoshop theme.
   if (typeof location !== 'undefined' && location.hash.includes('light')) document.documentElement.classList.add('light');
   // Browser preview only: #ai opens the AI recolor box.
   if (typeof location !== 'undefined' && location.hash.startsWith('#ai')) setAiOpen(true);
 
   update();
-  setStatus(inPhotoshop ? '' : 'Preview mode, not in Photoshop');
+  // Browser preview only: #expand opens every section for review screenshots (after
+  // the first render, so the sections have a scheme to show).
+  if (typeof location !== 'undefined' && location.hash.startsWith('#expand')) { toggle.click(); $('toggleApply').click(); $('toggleLibrary').click(); $('toggleCheck').click(); }
+  setStatus(inPhotoshop || extras ? '' : 'Preview mode, not in Photoshop');
 }
 
 init();

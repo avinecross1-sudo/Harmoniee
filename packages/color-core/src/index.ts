@@ -9,3 +9,4 @@ export * from './palette-export';
 export * from './photoshop-out';
 export * from './apply';
 export * from './library';
+export * from './formats';
